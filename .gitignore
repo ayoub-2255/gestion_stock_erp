@@ -1,0 +1,22 @@
+# OS/editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Java
+backend/target/
+*.class
+
+# Node/Angular
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
+# Logs/env
+*.log
+.env
+.env.*
+
+# Docker/Postgres local volumes
+postgres_data/

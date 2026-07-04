@@ -1,0 +1,183 @@
+package ma.pfe.erp.auth;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import ma.pfe.erp.security.AuthTokenService;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.*;
+
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.util.HexFormat;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/auth")
+public class AuthController {
+    private final JdbcTemplate jdbc;
+    private final PasswordEncoder passwordEncoder;
+    private final AuthTokenService tokenService;
+    private final SecureRandom secureRandom = new SecureRandom();
+
+    public AuthController(JdbcTemplate jdbc, PasswordEncoder passwordEncoder, AuthTokenService tokenService) {
+        this.jdbc = jdbc;
+        this.passwordEncoder = passwordEncoder;
+        this.tokenService = tokenService;
+    }
+
+    @PostMapping("/login")
+    public AuthResponse login(@Valid @RequestBody LoginRequest request) {
+        ensureDemoAdmin();
+        var email = request.email().toLowerCase();
+        var users = jdbc.query("""
+                SELECT id, nom, email, password_hash, role, actif
+                FROM app_users
+                WHERE lower(email) = lower(?)
+                """, this::mapUser, email);
+        if (users.isEmpty()) {
+            recordLogin(email, "FAILED", "Utilisateur introuvable");
+            throw new IllegalArgumentException("Identifiants invalides");
+        }
+        var user = users.get(0);
+        if (!user.actif()) {
+            recordLogin(email, "FAILED", "Compte desactive");
+            throw new IllegalArgumentException("Compte desactive");
+        }
+        if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
+            recordLogin(email, "FAILED", "Mot de passe incorrect");
+            throw new IllegalArgumentException("Identifiants invalides");
+        }
+        jdbc.update("UPDATE app_users SET last_login_at = now() WHERE id = ?", user.id());
+        recordLogin(email, "SUCCESS", "Connexion reussie");
+        return authResponse(user);
+    }
+
+    @PostMapping("/register")
+    public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
+        ensureDemoAdmin();
+        var exists = jdbc.queryForObject("SELECT COUNT(*) FROM app_users WHERE lower(email) = lower(?)", Integer.class, request.email());
+        if (exists != null && exists > 0) {
+            throw new IllegalArgumentException("Un compte existe deja avec cet email");
+        }
+        var users = jdbc.query("""
+                INSERT INTO app_users(nom, email, password_hash, role, actif)
+                VALUES (?, ?, ?, 'ADMINISTRATEUR', TRUE)
+                RETURNING id, nom, email, password_hash, role, actif
+                """, this::mapUser, request.nom(), request.email().toLowerCase(), passwordEncoder.encode(request.password()));
+        recordLogin(request.email(), "REGISTERED", "Compte cree");
+        return authResponse(users.get(0));
+    }
+
+    @PostMapping("/forgot-password")
+    public ResetResponse forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        ensureDemoAdmin();
+        var users = jdbc.queryForList("SELECT id FROM app_users WHERE lower(email) = lower(?) AND actif = TRUE", request.email());
+        if (users.isEmpty()) {
+            jdbc.update("INSERT INTO login_events(email, status, message) VALUES (?, 'RESET_REQUESTED', 'Email introuvable')", request.email());
+            return new ResetResponse("Si ce compte existe, un code de reinitialisation a ete genere.", null);
+        }
+        var token = resetToken();
+        jdbc.update("""
+                INSERT INTO password_reset_tokens(user_id, email, reset_token, expires_at)
+                VALUES (?, ?, ?, ?)
+                """, users.get(0).get("id"), request.email().toLowerCase(), token, LocalDateTime.now().plusMinutes(30));
+        jdbc.update("INSERT INTO login_events(email, status, message) VALUES (?, 'RESET_REQUESTED', 'Code genere')", request.email());
+        return new ResetResponse("Code de reinitialisation genere. En production il serait envoye par email.", token);
+    }
+
+    @PostMapping("/reset-password")
+    public ResetResponse resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        var tokens = jdbc.queryForList("""
+                SELECT id, user_id AS "userId"
+                FROM password_reset_tokens
+                WHERE reset_token = ? AND used_at IS NULL AND expires_at > now()
+                """, request.token());
+        if (tokens.isEmpty()) {
+            throw new IllegalArgumentException("Code invalide ou expire");
+        }
+        var token = tokens.get(0);
+        jdbc.update("UPDATE app_users SET password_hash = ? WHERE id = ?",
+                passwordEncoder.encode(request.password()), token.get("userId"));
+        jdbc.update("UPDATE password_reset_tokens SET used_at = now() WHERE id = ?", token.get("id"));
+        jdbc.update("""
+                INSERT INTO login_events(email, status, message)
+                SELECT email, 'PASSWORD_RESET', 'Mot de passe reinitialise' FROM app_users WHERE id = ?
+                """, token.get("userId"));
+        return new ResetResponse("Mot de passe reinitialise. Vous pouvez vous connecter.", null);
+    }
+
+    private AuthResponse authResponse(UserAccount user) {
+        var email = user.email();
+        var roles = roles(user.role());
+        return new AuthResponse(tokenService.issueToken(email, roles), user.nom(), email, roles);
+    }
+
+    private UserAccount mapUser(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        return new UserAccount(
+                rs.getLong("id"),
+                rs.getString("nom"),
+                rs.getString("email"),
+                rs.getString("password_hash"),
+                rs.getString("role"),
+                rs.getBoolean("actif")
+        );
+    }
+
+    private void ensureDemoAdmin() {
+        var exists = jdbc.queryForObject("SELECT COUNT(*) FROM app_users WHERE lower(email) = lower('admin@erp.local')", Integer.class);
+        if (exists != null && exists > 0) return;
+        jdbc.update("""
+                INSERT INTO app_users(nom, email, password_hash, role, actif)
+                VALUES (?, ?, ?, ?, TRUE)
+                """, "Administrateur ERP", "admin@erp.local", passwordEncoder.encode("admin123"), "ADMINISTRATEUR,DIRECTEUR_GENERAL,RESPONSABLE_STOCK");
+    }
+
+    private void recordLogin(String email, String status, String message) {
+        jdbc.update("INSERT INTO login_events(email, status, message) VALUES (?, ?, ?)", email.toLowerCase(), status, message);
+    }
+
+    private List<String> roles(String role) {
+        return List.of(role.split(","));
+    }
+
+    private String resetToken() {
+        var bytes = new byte[16];
+        secureRandom.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes).toUpperCase();
+    }
+
+    public record LoginRequest(@NotBlank @Email String email, @NotBlank String password) {
+        public LoginRequest {
+            email = email == null ? "" : email.trim();
+            password = password == null ? "" : password.trim();
+        }
+    }
+
+    public record RegisterRequest(@NotBlank String nom, @NotBlank @Email String email, @Size(min = 6) String password) {
+        public RegisterRequest {
+            nom = nom == null ? "" : nom.trim();
+            email = email == null ? "" : email.trim();
+            password = password == null ? "" : password.trim();
+        }
+    }
+
+    public record ForgotPasswordRequest(@NotBlank @Email String email) {
+        public ForgotPasswordRequest {
+            email = email == null ? "" : email.trim();
+        }
+    }
+
+    public record ResetPasswordRequest(@NotBlank String token, @Size(min = 6) String password) {
+        public ResetPasswordRequest {
+            token = token == null ? "" : token.trim();
+            password = password == null ? "" : password.trim();
+        }
+    }
+
+    public record AuthResponse(String token, String nom, String email, List<String> roles) {}
+    public record ResetResponse(String message, String resetToken) {}
+    private record UserAccount(long id, String nom, String email, String passwordHash, String role, boolean actif) {}
+}

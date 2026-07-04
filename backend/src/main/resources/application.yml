@@ -1,0 +1,31 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: erp-intelligent
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:erp_pfe}
+    username: ${POSTGRES_USER:erp}
+    password: ${POSTGRES_PASSWORD:erp}
+    driver-class-name: org.postgresql.Driver
+  sql:
+    init:
+      mode: always
+
+app:
+  jwt-secret: ${JWT_SECRET:change-me-in-production}
+  token-ttl-seconds: ${TOKEN_TTL_SECONDS:86400}
+  groq-api-key: ${GROQ_API_KEY:}
+  cors:
+    allowed-origin-patterns:
+      - "http://localhost:*"
+      - "http://127.0.0.1:*"
+      - "http://0.0.0.0:*"
+      - "http://192.168.*:*"
+      - "http://10.*:*"
+      - "http://172.*:*"
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

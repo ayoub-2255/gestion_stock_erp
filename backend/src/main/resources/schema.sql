@@ -1,0 +1,266 @@
+CREATE TABLE IF NOT EXISTS app_health (
+  id BIGSERIAL PRIMARY KEY,
+  module VARCHAR(80) NOT NULL,
+  status VARCHAR(40) NOT NULL,
+  checked_at TIMESTAMP NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  id BIGSERIAL PRIMARY KEY,
+  actor VARCHAR(160),
+  action VARCHAR(160) NOT NULL,
+  entity_name VARCHAR(120),
+  entity_id VARCHAR(80),
+  created_at TIMESTAMP NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS app_users (
+  id BIGSERIAL PRIMARY KEY,
+  nom VARCHAR(160) NOT NULL,
+  email VARCHAR(160) UNIQUE NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  role VARCHAR(80) NOT NULL DEFAULT 'ADMINISTRATEUR',
+  actif BOOLEAN NOT NULL DEFAULT TRUE,
+  last_login_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT REFERENCES app_users(id) ON DELETE CASCADE,
+  email VARCHAR(160) NOT NULL,
+  reset_token VARCHAR(120) UNIQUE NOT NULL,
+  expires_at TIMESTAMP NOT NULL,
+  used_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS login_events (
+  id BIGSERIAL PRIMARY KEY,
+  email VARCHAR(160) NOT NULL,
+  status VARCHAR(40) NOT NULL,
+  message VARCHAR(255),
+  created_at TIMESTAMP NOT NULL DEFAULT now()
+);
+
+INSERT INTO app_health(module, status)
+SELECT 'erp-intelligent', 'READY'
+WHERE NOT EXISTS (SELECT 1 FROM app_health WHERE module = 'erp-intelligent');
+
+CREATE TABLE IF NOT EXISTS categories (
+  id BIGSERIAL PRIMARY KEY,
+  nom VARCHAR(120) UNIQUE NOT NULL,
+  description TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sub_categories (
+  id BIGSERIAL PRIMARY KEY,
+  nom VARCHAR(120) NOT NULL,
+  category_id BIGINT REFERENCES categories(id) ON DELETE SET NULL,
+  UNIQUE (nom, category_id)
+);
+
+CREATE TABLE IF NOT EXISTS brands (
+  id BIGSERIAL PRIMARY KEY,
+  nom VARCHAR(120) UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS units (
+  id BIGSERIAL PRIMARY KEY,
+  nom VARCHAR(40) UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id BIGSERIAL PRIMARY KEY,
+  reference VARCHAR(80) UNIQUE NOT NULL,
+  code_barre VARCHAR(80),
+  designation VARCHAR(180) NOT NULL,
+  description TEXT,
+  image VARCHAR(255),
+  prix_achat NUMERIC(14,2) NOT NULL DEFAULT 0,
+  prix_vente NUMERIC(14,2) NOT NULL DEFAULT 0,
+  stock_actuel NUMERIC(14,2) NOT NULL DEFAULT 0,
+  stock_minimum NUMERIC(14,2) NOT NULL DEFAULT 0,
+  stock_maximum NUMERIC(14,2) NOT NULL DEFAULT 0,
+  unit_id BIGINT REFERENCES units(id) ON DELETE SET NULL,
+  category_id BIGINT REFERENCES categories(id) ON DELETE RESTRICT,
+  sub_category_id BIGINT REFERENCES sub_categories(id) ON DELETE SET NULL,
+  brand_id BIGINT REFERENCES brands(id) ON DELETE SET NULL,
+  fournisseur_principal VARCHAR(180),
+  created_at TIMESTAMP NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS warehouses (
+  id BIGSERIAL PRIMARY KEY,
+  nom VARCHAR(160) NOT NULL,
+  adresse TEXT,
+  capacite NUMERIC(14,2)
+);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id BIGSERIAL PRIMARY KEY,
+  type VARCHAR(40) NOT NULL,
+  product_id BIGINT REFERENCES products(id) ON DELETE SET NULL,
+  produit VARCHAR(180),
+  quantite NUMERIC(14,2) NOT NULL DEFAULT 0,
+  movement_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  utilisateur VARCHAR(160)
+);
+
+CREATE TABLE IF NOT EXISTS clients (
+  id BIGSERIAL PRIMARY KEY,
+  nom_societe VARCHAR(180) NOT NULL,
+  ice VARCHAR(40),
+  adresse TEXT,
+  telephone VARCHAR(60),
+  email VARCHAR(160),
+  pays VARCHAR(80),
+  ville VARCHAR(80),
+  plafond_credit NUMERIC(14,2) NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id BIGSERIAL PRIMARY KEY,
+  raison_sociale VARCHAR(180) NOT NULL,
+  ice VARCHAR(40),
+  identifiant_fiscal VARCHAR(40),
+  rc VARCHAR(40),
+  adresse TEXT,
+  telephone VARCHAR(60),
+  email VARCHAR(160),
+  pays VARCHAR(80),
+  ville VARCHAR(80)
+);
+
+CREATE TABLE IF NOT EXISTS sales_orders (
+  id BIGSERIAL PRIMARY KEY,
+  numero VARCHAR(80) UNIQUE NOT NULL,
+  client VARCHAR(180),
+  statut VARCHAR(60) NOT NULL,
+  total NUMERIC(14,2) NOT NULL DEFAULT 0,
+  order_date DATE NOT NULL DEFAULT CURRENT_DATE
+);
+
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id BIGSERIAL PRIMARY KEY,
+  numero VARCHAR(80) UNIQUE NOT NULL,
+  fournisseur VARCHAR(180),
+  statut VARCHAR(60) NOT NULL,
+  total NUMERIC(14,2) NOT NULL DEFAULT 0,
+  order_date DATE NOT NULL DEFAULT CURRENT_DATE
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id BIGSERIAL PRIMARY KEY,
+  reference VARCHAR(80) UNIQUE NOT NULL,
+  type VARCHAR(60) NOT NULL,
+  montant NUMERIC(14,2) NOT NULL DEFAULT 0,
+  statut VARCHAR(60) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shipments (
+  id BIGSERIAL PRIMARY KEY,
+  reference VARCHAR(80) UNIQUE NOT NULL,
+  mode VARCHAR(60) NOT NULL,
+  port VARCHAR(120),
+  statut VARCHAR(60) NOT NULL,
+  eta DATE
+);
+
+CREATE INDEX IF NOT EXISTS idx_products_reference ON products(reference);
+CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
+CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id);
+
+INSERT INTO categories(nom, description) VALUES
+  ('PVC', 'Produits plastiques et PVC'),
+  ('Sanitaire', 'Distribution sanitaire'),
+  ('Import', 'Articles importes'),
+  ('Export', 'Articles destines a l export')
+ON CONFLICT (nom) DO NOTHING;
+
+INSERT INTO brands(nom) VALUES ('Atlas Plast'), ('AquaPro'), ('Global Trade'), ('Demo')
+ON CONFLICT (nom) DO NOTHING;
+
+INSERT INTO units(nom) VALUES ('Piece'), ('Carton'), ('Kg'), ('Metre')
+ON CONFLICT (nom) DO NOTHING;
+
+INSERT INTO warehouses(nom, adresse, capacite)
+SELECT 'Depot principal', 'Zone industrielle Tanger', 5000
+WHERE NOT EXISTS (SELECT 1 FROM warehouses WHERE nom = 'Depot principal');
+
+INSERT INTO warehouses(nom, adresse, capacite)
+SELECT 'Depot sanitaire', 'Casablanca', 2500
+WHERE NOT EXISTS (SELECT 1 FROM warehouses WHERE nom = 'Depot sanitaire');
+
+INSERT INTO products(reference, designation, category_id, brand_id, unit_id, stock_actuel, stock_minimum, prix_achat, prix_vente)
+SELECT 'PVC-TUBE-110', 'Tube PVC evacuation 110mm', c.id, b.id, u.id, 42, 20, 35, 58
+FROM categories c, brands b, units u
+WHERE c.nom = 'PVC' AND b.nom = 'Atlas Plast' AND u.nom = 'Piece'
+ON CONFLICT (reference) DO NOTHING;
+
+INSERT INTO products(reference, designation, category_id, brand_id, unit_id, stock_actuel, stock_minimum, prix_achat, prix_vente)
+SELECT 'SAN-MIT-001', 'Mitigeur lavabo chromee', c.id, b.id, u.id, 8, 15, 180, 265
+FROM categories c, brands b, units u
+WHERE c.nom = 'Sanitaire' AND b.nom = 'AquaPro' AND u.nom = 'Piece'
+ON CONFLICT (reference) DO NOTHING;
+
+INSERT INTO products(reference, designation, category_id, brand_id, unit_id, stock_actuel, stock_minimum, prix_achat, prix_vente)
+SELECT 'PVC-RAC-050', 'Raccord PVC pression 50mm', c.id, b.id, u.id, 120, 40, 7, 13
+FROM categories c, brands b, units u
+WHERE c.nom = 'PVC' AND b.nom = 'Atlas Plast' AND u.nom = 'Piece'
+ON CONFLICT (reference) DO NOTHING;
+
+INSERT INTO products(reference, designation, category_id, brand_id, unit_id, stock_actuel, stock_minimum, prix_achat, prix_vente)
+SELECT 'IMP-POMPE-220', 'Pompe circulation import 220V', c.id, b.id, u.id, 6, 10, 420, 690
+FROM categories c, brands b, units u
+WHERE c.nom = 'Import' AND b.nom = 'Global Trade' AND u.nom = 'Piece'
+ON CONFLICT (reference) DO NOTHING;
+
+INSERT INTO stock_movements(type, produit, product_id, quantite, movement_date, utilisateur)
+SELECT 'ENTREE', p.designation, p.id, 50, CURRENT_DATE - 4, 'Administrateur ERP'
+FROM products p
+WHERE p.reference = 'PVC-TUBE-110'
+AND NOT EXISTS (SELECT 1 FROM stock_movements WHERE type = 'ENTREE' AND product_id = p.id);
+
+INSERT INTO stock_movements(type, produit, product_id, quantite, movement_date, utilisateur)
+SELECT 'SORTIE', p.designation, p.id, 12, CURRENT_DATE - 2, 'Administrateur ERP'
+FROM products p
+WHERE p.reference = 'SAN-MIT-001'
+AND NOT EXISTS (SELECT 1 FROM stock_movements WHERE type = 'SORTIE' AND product_id = p.id);
+
+INSERT INTO clients(nom_societe, ice, ville, plafond_credit)
+SELECT 'Bati Nord SARL', '001458879000012', 'Tanger', 80000
+WHERE NOT EXISTS (SELECT 1 FROM clients WHERE nom_societe = 'Bati Nord SARL');
+
+INSERT INTO suppliers(raison_sociale, ice, pays, ville)
+SELECT 'Maroc Polymere', '002245619000044', 'Maroc', 'Casablanca'
+WHERE NOT EXISTS (SELECT 1 FROM suppliers WHERE raison_sociale = 'Maroc Polymere');
+
+INSERT INTO sales_orders(numero, client, statut, total, order_date)
+SELECT 'VTE-2026-001', 'Bati Nord SARL', 'FACTUREE', 18750, CURRENT_DATE
+WHERE NOT EXISTS (SELECT 1 FROM sales_orders WHERE numero = 'VTE-2026-001');
+
+INSERT INTO sales_orders(numero, client, statut, total, order_date)
+SELECT 'VTE-2026-002', 'Bati Nord SARL', 'EN_PREPARATION', 7400, CURRENT_DATE - 12
+WHERE NOT EXISTS (SELECT 1 FROM sales_orders WHERE numero = 'VTE-2026-002');
+
+INSERT INTO purchase_orders(numero, fournisseur, statut, total, order_date)
+SELECT 'ACH-2026-001', 'Maroc Polymere', 'RECEPTIONNEE', 12300, CURRENT_DATE - 5
+WHERE NOT EXISTS (SELECT 1 FROM purchase_orders WHERE numero = 'ACH-2026-001');
+
+INSERT INTO payments(reference, type, montant, statut)
+SELECT 'PAY-001', 'ENCAISSEMENT', 9000, 'EN_ATTENTE'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE reference = 'PAY-001');
+
+INSERT INTO payments(reference, type, montant, statut)
+SELECT 'PAY-002', 'DECAISSEMENT', 4500, 'VALIDE'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE reference = 'PAY-002');
+
+INSERT INTO shipments(reference, mode, port, statut, eta)
+SELECT 'IMP-2026-CN-001', 'MARITIME', 'Tanger Med', 'EN_TRANSIT', CURRENT_DATE + 9
+WHERE NOT EXISTS (SELECT 1 FROM shipments WHERE reference = 'IMP-2026-CN-001');
+
+INSERT INTO shipments(reference, mode, port, statut, eta)
+SELECT 'EXP-2026-EU-004', 'TERRESTRE', 'Algeciras', 'DOCUMENTS_OK', CURRENT_DATE + 3
+WHERE NOT EXISTS (SELECT 1 FROM shipments WHERE reference = 'EXP-2026-EU-004');

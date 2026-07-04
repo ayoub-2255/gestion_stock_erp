@@ -1,0 +1,263 @@
+import { Injectable } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+
+export interface ApiHealth {
+  status: string;
+  service?: string;
+  timestamp?: string;
+}
+
+export interface Category {
+  id: number;
+  nom: string;
+  description?: string | null;
+  createdAt?: string;
+}
+
+export interface Product {
+  id: number;
+  reference: string;
+  designation: string;
+  description?: string | null;
+  categoryId?: number | null;
+  categorie?: string | null;
+  marque?: string | null;
+  unite?: string | null;
+  stockActuel: number;
+  stockMinimum: number;
+  stockMaximum?: number;
+  prixAchat: number;
+  prixVente: number;
+  fournisseurPrincipal?: string | null;
+}
+
+export interface ProductFilters {
+  search?: string;
+  categoryId?: number | null;
+  lowStock?: boolean;
+}
+
+export interface Referentials {
+  categories: Category[];
+  sousCategories: Array<{ id: number; nom: string; categoryId: number }>;
+  marques: Array<{ id: number; nom: string }>;
+  unites: Array<{ id: number; nom: string }>;
+}
+
+export interface Warehouse {
+  id: number;
+  nom: string;
+  adresse?: string | null;
+  capacite: number;
+}
+
+export interface StockMovement {
+  id: number;
+  type: string;
+  produit?: string | null;
+  quantite: number;
+  date: string;
+  utilisateur?: string | null;
+  productId?: number | null;
+}
+
+export interface StockAlert {
+  id: number;
+  reference: string;
+  designation: string;
+  stockActuel: number;
+  stockMinimum: number;
+  categorie?: string | null;
+}
+
+export interface Order {
+  id: number;
+  numero: string;
+  client?: string;
+  fournisseur?: string;
+  statut: string;
+  total: number;
+  date: string;
+}
+
+export interface Payment {
+  id: number;
+  reference: string;
+  type: string;
+  montant: number;
+  statut: string;
+}
+
+export interface Shipment {
+  id: number;
+  reference: string;
+  mode: string;
+  port?: string | null;
+  statut: string;
+  eta?: string | null;
+}
+
+export interface Client {
+  id: number;
+  nomSociete: string;
+  ice?: string | null;
+  adresse?: string | null;
+  telephone?: string | null;
+  email?: string | null;
+  pays?: string | null;
+  ville?: string | null;
+  plafondCredit: number;
+}
+
+export interface Supplier {
+  id: number;
+  raisonSociale: string;
+  ice?: string | null;
+  if?: string | null;
+  rc?: string | null;
+  adresse?: string | null;
+  telephone?: string | null;
+  email?: string | null;
+  pays?: string | null;
+  ville?: string | null;
+}
+
+export interface DashboardData {
+  [key: string]: unknown;
+}
+
+export interface CategoryRequest {
+  nom: string | null;
+  description?: string | null;
+}
+
+export interface ProductRequest {
+  reference: string | null;
+  designation: string | null;
+  description?: string | null;
+  categoryId?: number | null;
+  categorie?: string | null;
+  marque?: string | null;
+  unite?: string | null;
+  stockActuel?: number | null;
+  stockMinimum?: number | null;
+  stockMaximum?: number | null;
+  prixAchat?: number | null;
+  prixVente?: number | null;
+  fournisseurPrincipal?: string | null;
+}
+
+export interface WarehouseRequest {
+  nom: string | null;
+  adresse?: string | null;
+  capacite?: number | null;
+}
+
+export interface StockMovementRequest {
+  type: string | null;
+  productId?: number | null;
+  produit?: string | null;
+  quantite?: number | null;
+  utilisateur?: string | null;
+}
+
+export interface OrderRequest {
+  numero?: string | null;
+  client?: string | null;
+  fournisseur?: string | null;
+  statut?: string | null;
+  total?: number | null;
+  date?: string | null;
+}
+
+export interface PaymentRequest {
+  reference?: string | null;
+  type?: string | null;
+  montant?: number | null;
+  statut?: string | null;
+}
+
+export interface ShipmentRequest {
+  reference?: string | null;
+  mode?: string | null;
+  port?: string | null;
+  statut?: string | null;
+  eta?: string | null;
+}
+
+export interface ClientRequest {
+  nomSociete: string | null;
+  ice?: string | null;
+  adresse?: string | null;
+  telephone?: string | null;
+  email?: string | null;
+  pays?: string | null;
+  ville?: string | null;
+  plafondCredit?: number | null;
+}
+
+export interface SupplierRequest {
+  raisonSociale: string | null;
+  ice?: string | null;
+  identifiantFiscal?: string | null;
+  rc?: string | null;
+  adresse?: string | null;
+  telephone?: string | null;
+  email?: string | null;
+  pays?: string | null;
+  ville?: string | null;
+}
+
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  constructor(private http: HttpClient) {}
+
+  health() { return this.http.get<ApiHealth>('/api/v1/system/health'); }
+  dashboard() { return this.http.get<DashboardData>('/api/v1/dashboard'); }
+
+  categories() { return this.http.get<Category[]>('/api/v1/catalog/categories'); }
+  addCategory(category: CategoryRequest) { return this.http.post<Category>('/api/v1/catalog/categories', category); }
+  updateCategory(id: number, category: CategoryRequest) { return this.http.put<Category>(`/api/v1/catalog/categories/${id}`, category); }
+  deleteCategory(id: number) { return this.http.delete<void>(`/api/v1/catalog/categories/${id}`); }
+  referentials() { return this.http.get<Referentials>('/api/v1/catalog/referentials'); }
+
+  products(filters: ProductFilters = {}) {
+    let params = new HttpParams();
+    if (filters.search) params = params.set('search', filters.search);
+    if (filters.categoryId) params = params.set('categoryId', filters.categoryId);
+    if (filters.lowStock) params = params.set('lowStock', true);
+    return this.http.get<Product[]>('/api/v1/catalog/products', { params });
+  }
+  addProduct(product: ProductRequest) { return this.http.post<Product>('/api/v1/catalog/products', product); }
+  updateProduct(id: number, product: ProductRequest) { return this.http.put<Product>(`/api/v1/catalog/products/${id}`, product); }
+  deleteProduct(id: number) { return this.http.delete<void>(`/api/v1/catalog/products/${id}`); }
+
+  warehouses() { return this.http.get<Warehouse[]>('/api/v1/inventory/warehouses'); }
+  addWarehouse(warehouse: WarehouseRequest) { return this.http.post<Warehouse>('/api/v1/inventory/warehouses', warehouse); }
+  updateWarehouse(id: number, warehouse: WarehouseRequest) { return this.http.put<Warehouse>(`/api/v1/inventory/warehouses/${id}`, warehouse); }
+  movements() { return this.http.get<StockMovement[]>('/api/v1/inventory/movements'); }
+  addMovement(movement: StockMovementRequest) { return this.http.post<StockMovement>('/api/v1/inventory/movements', movement); }
+  alerts() { return this.http.get<StockAlert[]>('/api/v1/inventory/alerts'); }
+
+  sales() { return this.http.get<Order[]>('/api/v1/sales'); }
+  addSale(sale: OrderRequest) { return this.http.post<Order>('/api/v1/sales', sale); }
+  updateSale(id: number, sale: OrderRequest) { return this.http.put<Order>(`/api/v1/sales/${id}`, sale); }
+  purchases() { return this.http.get<Order[]>('/api/v1/purchases'); }
+  addPurchase(purchase: OrderRequest) { return this.http.post<Order>('/api/v1/purchases', purchase); }
+  updatePurchase(id: number, purchase: OrderRequest) { return this.http.put<Order>(`/api/v1/purchases/${id}`, purchase); }
+  payments() { return this.http.get<Payment[]>('/api/v1/finance/payments'); }
+  addPayment(payment: PaymentRequest) { return this.http.post<Payment>('/api/v1/finance/payments', payment); }
+  updatePayment(id: number, payment: PaymentRequest) { return this.http.put<Payment>(`/api/v1/finance/payments/${id}`, payment); }
+  shipments() { return this.http.get<Shipment[]>('/api/v1/import-export/shipments'); }
+  addShipment(shipment: ShipmentRequest) { return this.http.post<Shipment>('/api/v1/import-export/shipments', shipment); }
+  updateShipment(id: number, shipment: ShipmentRequest) { return this.http.put<Shipment>(`/api/v1/import-export/shipments/${id}`, shipment); }
+
+  clients() { return this.http.get<Client[]>('/api/v1/partners/clients'); }
+  addClient(client: ClientRequest) { return this.http.post<Client>('/api/v1/partners/clients', client); }
+  updateClient(id: number, client: ClientRequest) { return this.http.put<Client>(`/api/v1/partners/clients/${id}`, client); }
+  suppliers() { return this.http.get<Supplier[]>('/api/v1/partners/suppliers'); }
+  addSupplier(supplier: SupplierRequest) { return this.http.post<Supplier>('/api/v1/partners/suppliers', supplier); }
+  updateSupplier(id: number, supplier: SupplierRequest) { return this.http.put<Supplier>(`/api/v1/partners/suppliers/${id}`, supplier); }
+
+  ai(question: string) { return this.http.post<{ answer: string; provider?: string }>('/api/v1/ai/chat', { question }); }
+}
