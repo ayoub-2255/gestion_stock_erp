@@ -28,15 +28,19 @@ import { AuthService } from '../core/auth.service';
           <form class="grid gap-4" [formGroup]="form" (ngSubmit)="submit()">
             <label><span class="erp-label">Nom complet</span><input class="erp-input min-h-11 text-base" formControlName="nom"></label>
             <label><span class="erp-label">Email</span><input class="erp-input min-h-11 text-base" autocomplete="email" formControlName="email"></label>
-            <label><span class="erp-label">Mot de passe</span><input class="erp-input min-h-11 text-base" autocomplete="new-password" type="password" formControlName="password"></label>
+            <label><span class="erp-label">Mot de passe</span>
+              <div class="flex gap-2">
+                <input class="erp-input min-h-11 flex-1 text-base" autocomplete="new-password" [type]="showPassword ? 'text' : 'password'" formControlName="password">
+                <button class="erp-button min-h-11" type="button" (click)="showPassword = !showPassword">{{ showPassword ? 'Masquer' : 'Voir' }}</button>
+              </div>
+            </label>
 
             <div class="erp-alert-danger" *ngIf="error">{{ error }}</div>
             <button class="erp-button-primary min-h-11 w-full text-base" [disabled]="form.invalid || saving">{{ saving ? 'Creation...' : 'Creer le compte' }}</button>
           </form>
 
           <div class="mt-6 flex items-center justify-between border-t border-slate-200 pt-5 text-sm">
-            <span class="font-semibold text-slate-500">Deja un compte ?</span>
-            <a routerLink="/login" class="font-black text-blue-700 hover:text-blue-900">Se connecter</a>
+            <a routerLink="/login" class="font-black text-blue-700 hover:text-blue-900">Deja un compte ? Se connecter</a>
           </div>
         </div>
       </div>
@@ -45,6 +49,7 @@ import { AuthService } from '../core/auth.service';
 })
 export class RegisterComponent {
   saving = false;
+  showPassword = false;
   error = '';
   form = this.fb.group({
     nom: ['', Validators.required],

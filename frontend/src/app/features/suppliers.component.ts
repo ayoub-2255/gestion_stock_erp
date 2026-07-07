@@ -1,7 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { NgFor, NgIf } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiService } from '../core/api.service';
+import { ApiService, Order, Supplier } from '../core/api.service';
 
 @Component({
   standalone: true,
@@ -35,8 +35,8 @@ import { ApiService } from '../core/api.service';
           <input class="erp-input mt-0" placeholder="ICE" formControlName="ice">
           <input class="erp-input mt-0" placeholder="Pays" formControlName="pays">
           <input class="erp-input mt-0" placeholder="Ville" formControlName="ville">
-          <input class="erp-input mt-0" placeholder="Telephone" formControlName="telephone">
-          <input class="erp-input mt-0" placeholder="Email" formControlName="email">
+          <label><span class="erp-label">Telephone</span><input class="erp-input" placeholder="Ex: +212 600 000 000" formControlName="telephone"></label>
+          <label><span class="erp-label">Email</span><input class="erp-input" placeholder="contact@societe.ma" formControlName="email"></label>
           <input class="erp-input mt-0" placeholder="Adresse" formControlName="adresse">
           <button class="erp-button-primary md:col-span-2 xl:col-span-3" [disabled]="supplierForm.invalid || saving">
             {{ saving ? 'Enregistrement...' : (editingId ? 'Mettre a jour' : 'Ajouter fournisseur') }}
@@ -62,18 +62,47 @@ import { ApiService } from '../core/api.service';
                 <td>{{ s.pays || '-' }}</td>
                 <td>{{ s.ville || '-' }}</td>
                 <td>{{ s.telephone || '-' }}</td>
-                <td><button class="erp-button" (click)="edit(s)">Editer</button></td>
+                <td>
+                  <div class="flex gap-2">
+                    <button class="erp-button" (click)="showDetails(s)">Fiche</button>
+                    <button class="erp-button" (click)="edit(s)">Editer</button>
+                  </div>
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
         <p class="erp-empty mt-4" *ngIf="!suppliers.length">Aucun fournisseur enregistre.</p>
       </div>
+
+      <div class="erp-panel" *ngIf="selectedSupplier">
+        <div class="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h3 class="text-lg font-black text-slate-950">Fiche fournisseur</h3>
+            <p class="text-sm text-slate-500">{{ selectedSupplier.raisonSociale }}</p>
+          </div>
+          <button class="erp-button" (click)="selectedSupplier = null">Fermer</button>
+        </div>
+        <div class="grid gap-3 md:grid-cols-4">
+          <div class="rounded-md border border-slate-200 bg-slate-50 p-3"><span class="erp-label">Telephone</span><strong>{{ selectedSupplier.telephone || '-' }}</strong></div>
+          <div class="rounded-md border border-slate-200 bg-slate-50 p-3"><span class="erp-label">Email</span><strong>{{ selectedSupplier.email || '-' }}</strong></div>
+          <div class="rounded-md border border-slate-200 bg-slate-50 p-3"><span class="erp-label">Ville</span><strong>{{ selectedSupplier.ville || '-' }}</strong></div>
+          <div class="rounded-md border border-slate-200 bg-slate-50 p-3"><span class="erp-label">Total achats</span><strong>{{ selectedSupplier.totalAchats || 0 }} MAD</strong></div>
+        </div>
+        <h4 class="mt-4 text-sm font-black text-slate-950">Dernieres commandes</h4>
+        <div class="mt-2 grid gap-2">
+          <div class="rounded-md border border-slate-200 p-3 text-sm" *ngFor="let order of selectedSupplier.dernieresCommandes || []">
+            <strong>{{ order.numero }}</strong> - {{ order.statut }} - {{ order.total }} MAD
+          </div>
+          <p class="erp-empty" *ngIf="!selectedSupplier.dernieresCommandes?.length">Aucune commande fournisseur.</p>
+        </div>
+      </div>
     </section>
   `
 })
 export class SuppliersComponent implements OnInit {
-  suppliers: any[] = [];
+  suppliers: Supplier[] = [];
+  selectedSupplier: (Supplier & { totalAchats?: number; dernieresCommandes?: Order[] }) | null = null;
   formOpen = false;
   saving = false;
   editingId: number | null = null;
@@ -85,8 +114,8 @@ export class SuppliersComponent implements OnInit {
     ice: [''],
     pays: ['Maroc'],
     ville: [''],
-    telephone: [''],
-    email: [''],
+    telephone: ['', [Validators.pattern(/^[+0-9 .-]{6,20}$/)]],
+    email: ['', [Validators.email]],
     adresse: ['']
   });
 
@@ -121,6 +150,13 @@ export class SuppliersComponent implements OnInit {
       telephone: supplier.telephone || '',
       email: supplier.email || '',
       adresse: supplier.adresse || ''
+    });
+  }
+
+  showDetails(supplier: Supplier) {
+    this.api.supplierDetails(supplier.id).subscribe({
+      next: details => this.selectedSupplier = details,
+      error: err => this.error = err?.error?.message || 'Impossible de charger la fiche fournisseur.'
     });
   }
 

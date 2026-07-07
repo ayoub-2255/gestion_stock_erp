@@ -30,7 +30,7 @@ public class AuthController {
 
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest request) {
-        ensureDemoAdmin();
+        ensureDemoUsers();
         var email = request.email().toLowerCase();
         var users = jdbc.query("""
                 SELECT id, nom, email, password_hash, role, actif
@@ -57,14 +57,14 @@ public class AuthController {
 
     @PostMapping("/register")
     public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
-        ensureDemoAdmin();
+        ensureDemoUsers();
         var exists = jdbc.queryForObject("SELECT COUNT(*) FROM app_users WHERE lower(email) = lower(?)", Integer.class, request.email());
         if (exists != null && exists > 0) {
             throw new IllegalArgumentException("Un compte existe deja avec cet email");
         }
         var users = jdbc.query("""
                 INSERT INTO app_users(nom, email, password_hash, role, actif)
-                VALUES (?, ?, ?, 'ADMINISTRATEUR', TRUE)
+                VALUES (?, ?, ?, 'COMMERCIAL', TRUE)
                 RETURNING id, nom, email, password_hash, role, actif
                 """, this::mapUser, request.nom(), request.email().toLowerCase(), passwordEncoder.encode(request.password()));
         recordLogin(request.email(), "REGISTERED", "Compte cree");
@@ -73,7 +73,7 @@ public class AuthController {
 
     @PostMapping("/forgot-password")
     public ResetResponse forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
-        ensureDemoAdmin();
+        ensureDemoUsers();
         var users = jdbc.queryForList("SELECT id FROM app_users WHERE lower(email) = lower(?) AND actif = TRUE", request.email());
         if (users.isEmpty()) {
             jdbc.update("INSERT INTO login_events(email, status, message) VALUES (?, 'RESET_REQUESTED', 'Email introuvable')", request.email());
@@ -126,17 +126,30 @@ public class AuthController {
         );
     }
 
-    private void ensureDemoAdmin() {
-        var exists = jdbc.queryForObject("SELECT COUNT(*) FROM app_users WHERE lower(email) = lower('admin@erp.local')", Integer.class);
-        if (exists != null && exists > 0) return;
+    private void ensureDemoUsers() {
+        ensureDemoUser("Administrateur ERP", "admin@erp.local", "admin123", "ADMINISTRATEUR");
+        ensureDemoUser("Commercial ERP", "commercial@erp.local", "commercial123", "COMMERCIAL");
+        ensureDemoUser("Responsable Stock", "stock@erp.local", "stock123", "RESPONSABLE_STOCK");
+    }
+
+    private void ensureDemoUser(String nom, String email, String password, String role) {
+        var exists = jdbc.queryForObject("SELECT COUNT(*) FROM app_users WHERE lower(email) = lower(?)", Integer.class, email);
+        if (exists != null && exists > 0) {
+            jdbc.update("UPDATE app_users SET role = ? WHERE lower(email) = lower(?)", role, email);
+            return;
+        }
         jdbc.update("""
                 INSERT INTO app_users(nom, email, password_hash, role, actif)
                 VALUES (?, ?, ?, ?, TRUE)
-                """, "Administrateur ERP", "admin@erp.local", passwordEncoder.encode("admin123"), "ADMINISTRATEUR,DIRECTEUR_GENERAL,RESPONSABLE_STOCK");
+                """, nom, email, passwordEncoder.encode(password), role);
     }
 
     private void recordLogin(String email, String status, String message) {
         jdbc.update("INSERT INTO login_events(email, status, message) VALUES (?, ?, ?)", email.toLowerCase(), status, message);
+        jdbc.update("""
+                INSERT INTO audit_events(actor, action, entity_name, entity_id)
+                VALUES (?, ?, 'auth', ?)
+                """, email.toLowerCase(), status, email.toLowerCase());
     }
 
     private List<String> roles(String role) {

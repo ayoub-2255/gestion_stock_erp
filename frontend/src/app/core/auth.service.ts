@@ -57,6 +57,11 @@ export class AuthService {
     return this.userSubject.value ?? this.fallbackUser();
   }
 
+  hasRole(...roles: string[]): boolean {
+    const currentRoles = this.currentUser()?.roles ?? [];
+    return roles.some(role => currentRoles.includes(role));
+  }
+
   logout(): void {
     memoryToken = null;
     this.memoryUser = null;

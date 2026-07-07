@@ -14,8 +14,10 @@ import { displayLabel, statusTone } from '../core/display-labels';
         <p class="erp-subtitle">Indicateurs consolidés avec alertes opérationnelles.</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <a class="erp-button-primary" href="/api/v1/reports/stock.csv">Exporter stock</a>
-        <a class="erp-button" href="/api/v1/reports/sales.csv">Exporter ventes</a>
+        <button class="erp-button-primary" (click)="downloadReport('stock', 'csv')">Exporter stock</button>
+        <button class="erp-button" (click)="downloadReport('stock', 'pdf')">PDF stock</button>
+        <button class="erp-button" (click)="downloadReport('sales', 'csv')">Exporter ventes</button>
+        <button class="erp-button" (click)="downloadReport('sales', 'pdf')">PDF ventes</button>
       </div>
     </div>
 
@@ -137,5 +139,21 @@ export class DashboardComponent implements OnInit {
 
   private format(value: any) {
     return new Intl.NumberFormat('fr-MA', { maximumFractionDigits: 0 }).format(Number(value || 0));
+  }
+
+  downloadReport(type: 'stock' | 'sales', format: 'csv' | 'pdf') {
+    this.api.downloadReport(type, format).subscribe({
+      next: blob => this.saveBlob(blob, `rapport-${type}.${format}`),
+      error: () => this.error = 'Impossible de telecharger le rapport.'
+    });
+  }
+
+  private saveBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 }

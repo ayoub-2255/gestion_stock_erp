@@ -1,7 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiService } from '../core/api.service';
+import { ApiService, Client, Order, Payment, Supplier } from '../core/api.service';
 import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } from '../core/display-labels';
 
 @Component({
@@ -32,14 +32,30 @@ import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } fr
           <button class="erp-button" (click)="closeForm()">Fermer</button>
         </div>
         <form class="grid gap-3 md:grid-cols-2 xl:grid-cols-4" [formGroup]="paymentForm" (ngSubmit)="addPayment()">
-          <input class="erp-input mt-0" placeholder="Reference" formControlName="reference">
-          <select class="erp-select mt-0" formControlName="type">
-            <option *ngFor="let option of paymentTypeOptions" [value]="option.value">{{ option.label }}</option>
-          </select>
-          <input class="erp-input mt-0" type="number" placeholder="Montant MAD" formControlName="montant">
-          <select class="erp-select mt-0" formControlName="statut">
-            <option *ngFor="let option of paymentStatusOptions" [value]="option.value">{{ option.label }}</option>
-          </select>
+          <label><span class="erp-label">Reference</span><input class="erp-input" placeholder="Auto si vide" formControlName="reference"></label>
+          <label><span class="erp-label">Type</span>
+            <select class="erp-select" formControlName="type" (change)="syncPaymentType()">
+              <option *ngFor="let option of paymentTypeOptions" [value]="option.value">{{ option.label }}</option>
+            </select>
+          </label>
+          <label><span class="erp-label">Partenaire</span>
+            <select class="erp-select" formControlName="partnerName">
+              <option value="">Choisir</option>
+              <option *ngFor="let partner of partners()" [value]="partner">{{ partner }}</option>
+            </select>
+          </label>
+          <label><span class="erp-label">Commande liee</span>
+            <select class="erp-select" formControlName="orderId">
+              <option [ngValue]="null">Aucune commande</option>
+              <option *ngFor="let order of orders()" [ngValue]="order.id">{{ order.numero }} - {{ order.total | number:'1.0-0' }} MAD</option>
+            </select>
+          </label>
+          <label><span class="erp-label">Montant MAD</span><input class="erp-input" type="number" min="1" placeholder="Montant MAD" formControlName="montant"></label>
+          <label><span class="erp-label">Statut</span>
+            <select class="erp-select" formControlName="statut">
+              <option *ngFor="let option of paymentStatusOptions" [value]="option.value">{{ option.label }}</option>
+            </select>
+          </label>
           <button class="erp-button-primary md:col-span-2 xl:col-span-4" [disabled]="paymentForm.invalid">Ajouter paiement</button>
         </form>
       </div>
@@ -54,11 +70,13 @@ import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } fr
         </div>
         <div class="erp-table-wrap">
           <table class="erp-table">
-            <thead><tr><th>Reference</th><th>Type</th><th>Montant</th><th>Statut</th></tr></thead>
+            <thead><tr><th>Reference</th><th>Type</th><th>Partenaire</th><th>Commande</th><th>Montant</th><th>Statut</th></tr></thead>
             <tbody>
               <tr *ngFor="let p of payments">
                 <td class="font-black text-slate-950">{{ p.reference }}</td>
                 <td>{{ displayLabel(p.type) }}</td>
+                <td>{{ p.partnerName || '-' }}</td>
+                <td>{{ p.orderType || '-' }} {{ p.orderId || '' }}</td>
                 <td>{{ p.montant | number:'1.0-0' }} MAD</td>
                 <td><span class="erp-badge" [ngClass]="statusTone(p.statut)">{{ displayLabel(p.statut) }}</span></td>
               </tr>
@@ -75,12 +93,25 @@ export class FinanceComponent implements OnInit {
   paymentStatusOptions = paymentStatusOptions;
   displayLabel = displayLabel;
   statusTone = statusTone;
-  payments: any[] = [];
+  payments: Payment[] = [];
+  clients: Client[] = [];
+  suppliers: Supplier[] = [];
+  sales: Order[] = [];
+  purchases: Order[] = [];
   formOpen = false;
   success = '';
   error = '';
 
-  paymentForm = this.fb.group({ reference: [''], type: ['ENCAISSEMENT'], montant: [0, Validators.required], statut: ['EN_ATTENTE'] });
+  paymentForm = this.fb.group({
+    reference: [''],
+    type: ['ENCAISSEMENT'],
+    partnerType: ['CLIENT'],
+    partnerName: ['', Validators.required],
+    orderType: ['SALE'],
+    orderId: [null as number | null],
+    montant: [0, [Validators.required, Validators.min(1)]],
+    statut: ['EN_ATTENTE']
+  });
 
   constructor(private api: ApiService, private fb: FormBuilder) {}
 
@@ -93,6 +124,15 @@ export class FinanceComponent implements OnInit {
       next: items => this.payments = items,
       error: () => this.error = 'Impossible de charger les paiements.'
     });
+    this.api.clients().subscribe(items => {
+      this.clients = items;
+      if (!this.paymentForm.value.partnerName && this.paymentForm.value.type === 'ENCAISSEMENT' && items.length) {
+        this.paymentForm.patchValue({ partnerName: items[0].nomSociete });
+      }
+    });
+    this.api.suppliers().subscribe(items => this.suppliers = items);
+    this.api.sales().subscribe(items => this.sales = items);
+    this.api.purchases().subscribe(items => this.purchases = items);
   }
 
   addPayment() {
@@ -109,11 +149,31 @@ export class FinanceComponent implements OnInit {
 
   closeForm() {
     this.formOpen = false;
-    this.paymentForm.reset({ reference: '', type: 'ENCAISSEMENT', montant: 0, statut: 'EN_ATTENTE' });
+    this.paymentForm.reset({ reference: '', type: 'ENCAISSEMENT', partnerType: 'CLIENT', partnerName: this.clients[0]?.nomSociete ?? '', orderType: 'SALE', orderId: null, montant: 0, statut: 'EN_ATTENTE' });
   }
 
   private clearMessages() {
     this.success = '';
     this.error = '';
+  }
+
+  syncPaymentType() {
+    const encaissement = this.paymentForm.value.type === 'ENCAISSEMENT';
+    this.paymentForm.patchValue({
+      partnerType: encaissement ? 'CLIENT' : 'FOURNISSEUR',
+      orderType: encaissement ? 'SALE' : 'PURCHASE',
+      orderId: null,
+      partnerName: encaissement ? (this.clients[0]?.nomSociete ?? '') : (this.suppliers[0]?.raisonSociale ?? '')
+    });
+  }
+
+  partners() {
+    return this.paymentForm.value.type === 'ENCAISSEMENT'
+      ? this.clients.map(client => client.nomSociete)
+      : this.suppliers.map(supplier => supplier.raisonSociale);
+  }
+
+  orders() {
+    return this.paymentForm.value.type === 'ENCAISSEMENT' ? this.sales : this.purchases;
   }
 }

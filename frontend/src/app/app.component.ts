@@ -25,6 +25,7 @@ import { ApiService } from './core/api.service';
               <div *ngFor="let group of navGroups">
                 <p class="mb-2 px-2 text-[11px] font-black uppercase tracking-wide text-slate-400">{{ group.label }}</p>
                 <a *ngFor="let item of group.items"
+                   [hidden]="!canSee(item)"
                    [routerLink]="item.path"
                    routerLinkActive="bg-slate-950 text-white border-slate-950 shadow-sm"
                    [routerLinkActiveOptions]="{ exact: item.exact }"
@@ -55,6 +56,7 @@ import { ApiService } from './core/api.service';
                 <div class="min-w-0 leading-tight">
                   <strong class="block truncate text-sm">{{ displayUser.nom }}</strong>
                   <small class="block truncate text-xs text-slate-500">{{ displayUser.email }}</small>
+                  <small class="block truncate text-xs font-bold text-slate-700">{{ roleLabel(displayUser.roles) }}</small>
                 </div>
               </div>
               <button class="erp-button-danger" (click)="auth.logout()">Deconnexion</button>
@@ -92,39 +94,43 @@ export class AppComponent {
     '/finance': 'Finance',
     '/import-export': 'Import / Export',
     '/operations': 'Ventes',
-    '/ia': 'Assistant IA'
+    '/ia': 'Assistant IA',
+    '/audit': 'Journal d audit',
+    '/utilisateurs': 'Utilisateurs'
   };
   navGroups = [
     {
       label: 'Pilotage',
       items: [
-        { path: '/', label: 'Tableau de bord', code: 'KPI', exact: true },
-        { path: '/ia', label: 'Assistant IA', code: 'AI', exact: false }
+        { path: '/', label: 'Tableau de bord', code: 'KPI', exact: true, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
+        { path: '/ia', label: 'Assistant IA', code: 'AI', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
+        { path: '/audit', label: 'Audit', code: 'ADM', exact: false, roles: ['ADMINISTRATEUR'] },
+        { path: '/utilisateurs', label: 'Utilisateurs', code: 'USR', exact: false, roles: ['ADMINISTRATEUR'] }
       ]
     },
     {
       label: 'Catalogue',
       items: [
-        { path: '/produits', label: 'Produits', code: 'PRD', exact: false },
-        { path: '/categories', label: 'Categories', code: 'CAT', exact: false },
-        { path: '/fournisseurs', label: 'Fournisseurs', code: 'FRS', exact: false }
+        { path: '/produits', label: 'Produits', code: 'PRD', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
+        { path: '/categories', label: 'Categories', code: 'CAT', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
+        { path: '/fournisseurs', label: 'Fournisseurs', code: 'FRS', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] }
       ]
     },
     {
       label: 'Stock',
       items: [
-        { path: '/stock', label: 'Vue stock', code: 'STK', exact: false },
-        { path: '/mouvements', label: 'Mouvements', code: 'MVT', exact: false },
-        { path: '/depots', label: 'Depots', code: 'DPT', exact: false }
+        { path: '/stock', label: 'Vue stock', code: 'STK', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
+        { path: '/mouvements', label: 'Mouvements', code: 'MVT', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
+        { path: '/depots', label: 'Depots', code: 'DPT', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] }
       ]
     },
     {
       label: 'Operations',
       items: [
-        { path: '/ventes', label: 'Ventes', code: 'VTE', exact: false },
-        { path: '/achats', label: 'Achats', code: 'ACH', exact: false },
-        { path: '/finance', label: 'Finance', code: 'FIN', exact: false },
-        { path: '/import-export', label: 'Import / Export', code: 'IMP', exact: false }
+        { path: '/ventes', label: 'Ventes', code: 'VTE', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL'] },
+        { path: '/achats', label: 'Achats', code: 'ACH', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
+        { path: '/finance', label: 'Finance', code: 'FIN', exact: false, roles: ['ADMINISTRATEUR'] },
+        { path: '/import-export', label: 'Import / Export', code: 'IMP', exact: false, roles: ['ADMINISTRATEUR'] }
       ]
     }
   ];
@@ -145,5 +151,19 @@ export class AppComponent {
 
   initials(name: string): string {
     return name.split(' ').filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+  }
+
+  canSee(item: { roles?: string[] }): boolean {
+    if (!item.roles?.length) return true;
+    return item.roles.some(role => this.displayUser.roles.includes(role));
+  }
+
+  roleLabel(roles: string[]): string {
+    const labels: Record<string, string> = {
+      ADMINISTRATEUR: 'Administrateur',
+      COMMERCIAL: 'Commercial',
+      RESPONSABLE_STOCK: 'Responsable stock'
+    };
+    return roles.map(role => labels[role] || role).join(', ');
   }
 }

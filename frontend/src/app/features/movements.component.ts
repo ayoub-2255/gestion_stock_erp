@@ -1,8 +1,9 @@
 import { Component, OnInit } from '@angular/core';
 import { NgClass, NgFor, NgIf } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiService } from '../core/api.service';
+import { ApiService, UserAccount } from '../core/api.service';
 import { displayLabel, movementTypeOptions, statusTone } from '../core/display-labels';
+import { AuthService } from '../core/auth.service';
 
 @Component({
   standalone: true,
@@ -45,7 +46,11 @@ import { displayLabel, movementTypeOptions, statusTone } from '../core/display-l
           </label>
           <label><span class="erp-label">Produit libre</span><input class="erp-input" formControlName="produit"></label>
           <label><span class="erp-label">Quantite</span><input class="erp-input" type="number" formControlName="quantite"></label>
-          <label><span class="erp-label">Utilisateur</span><input class="erp-input" formControlName="utilisateur"></label>
+          <label><span class="erp-label">Utilisateur</span>
+            <select class="erp-select" formControlName="utilisateur">
+              <option *ngFor="let user of users" [value]="user.email">{{ user.nom }} - {{ user.role }}</option>
+            </select>
+          </label>
           <button class="erp-button-primary md:col-span-2 xl:col-span-3" [disabled]="movementForm.invalid || savingMovement">Enregistrer mouvement</button>
         </form>
       </div>
@@ -83,6 +88,7 @@ export class MovementsComponent implements OnInit {
   statusTone = statusTone;
   movements: any[] = [];
   products: any[] = [];
+  users: UserAccount[] = [];
   formOpen = false;
   savingMovement = false;
   success = '';
@@ -93,10 +99,10 @@ export class MovementsComponent implements OnInit {
     productId: [null as number | null],
     produit: [''],
     quantite: [1, [Validators.required, Validators.min(1)]],
-    utilisateur: ['Utilisateur ERP']
+    utilisateur: ['']
   });
 
-  constructor(private api: ApiService, private fb: FormBuilder) {}
+  constructor(private api: ApiService, private fb: FormBuilder, private auth: AuthService) {}
 
   ngOnInit() {
     this.load();
@@ -105,6 +111,12 @@ export class MovementsComponent implements OnInit {
   load() {
     this.api.movements().subscribe(items => this.movements = items);
     this.api.products().subscribe(items => this.products = items);
+    this.api.activeUsers().subscribe(items => {
+      this.users = items;
+      if (!this.movementForm.value.utilisateur && items.length) {
+        this.movementForm.patchValue({ utilisateur: this.auth.currentUser()?.email ?? items[0].email });
+      }
+    });
   }
 
   addMovement() {
@@ -127,7 +139,7 @@ export class MovementsComponent implements OnInit {
 
   closeForm() {
     this.formOpen = false;
-    this.movementForm.reset({ type: 'ENTREE', productId: null, produit: '', quantite: 1, utilisateur: 'Utilisateur ERP' });
+    this.movementForm.reset({ type: 'ENTREE', productId: null, produit: '', quantite: 1, utilisateur: this.auth.currentUser()?.email ?? this.users[0]?.email ?? '' });
   }
 
   private clearMessages() {

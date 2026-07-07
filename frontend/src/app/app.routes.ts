@@ -14,6 +14,8 @@ import { PurchasesComponent } from './features/purchases.component';
 import { FinanceComponent } from './features/finance.component';
 import { ShipmentsComponent } from './features/shipments.component';
 import { AiComponent } from './features/ai.component';
+import { AuditComponent } from './features/audit.component';
+import { UsersComponent } from './features/users.component';
 import { authGuard } from './core/auth.guard';
 
 export const routes: Routes = [
@@ -33,5 +35,7 @@ export const routes: Routes = [
   { path: 'import-export', component: ShipmentsComponent, canActivate: [authGuard] },
   { path: 'operations', redirectTo: 'ventes', pathMatch: 'full' },
   { path: 'ia', component: AiComponent, canActivate: [authGuard] },
+  { path: 'audit', component: AuditComponent, canActivate: [authGuard] },
+  { path: 'utilisateurs', component: UsersComponent, canActivate: [authGuard] },
   { path: '**', redirectTo: '' }
 ];

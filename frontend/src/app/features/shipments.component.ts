@@ -32,15 +32,24 @@ import { displayLabel, shipmentModeOptions, shipmentStatusOptions, statusTone } 
           <button class="erp-button" (click)="closeForm()">Fermer</button>
         </div>
         <form class="grid gap-3 md:grid-cols-2 xl:grid-cols-5" [formGroup]="shipmentForm" (ngSubmit)="addShipment()">
-          <input class="erp-input mt-0" placeholder="Reference" formControlName="reference">
-          <select class="erp-select mt-0" formControlName="mode">
-            <option *ngFor="let option of shipmentModeOptions" [value]="option.value">{{ option.label }}</option>
-          </select>
-          <input class="erp-input mt-0" placeholder="Port / destination" formControlName="port">
-          <select class="erp-select mt-0" formControlName="statut">
-            <option *ngFor="let option of shipmentStatusOptions" [value]="option.value">{{ option.label }}</option>
-          </select>
-          <input class="erp-input mt-0" type="date" formControlName="eta">
+          <label><span class="erp-label">Reference</span><input class="erp-input" placeholder="Auto si vide" formControlName="reference"></label>
+          <label><span class="erp-label">Mode</span>
+            <select class="erp-select" formControlName="mode">
+              <option *ngFor="let option of shipmentModeOptions" [value]="option.value">{{ option.label }}</option>
+            </select>
+          </label>
+          <label><span class="erp-label">Port / destination</span>
+            <select class="erp-select" formControlName="port">
+              <option value="">Choisir un port</option>
+              <option *ngFor="let port of ports" [value]="port">{{ port }}</option>
+            </select>
+          </label>
+          <label><span class="erp-label">Statut</span>
+            <select class="erp-select" formControlName="statut">
+              <option *ngFor="let option of shipmentStatusOptions" [value]="option.value">{{ option.label }}</option>
+            </select>
+          </label>
+          <label><span class="erp-label">ETA</span><input class="erp-input" type="date" formControlName="eta"></label>
           <button class="erp-button-primary md:col-span-2 xl:col-span-5" [disabled]="shipmentForm.invalid">Ajouter dossier</button>
         </form>
       </div>
@@ -75,6 +84,7 @@ import { displayLabel, shipmentModeOptions, shipmentStatusOptions, statusTone } 
 export class ShipmentsComponent implements OnInit {
   shipmentModeOptions = shipmentModeOptions;
   shipmentStatusOptions = shipmentStatusOptions;
+  ports = ['Tanger Med', 'Casablanca', 'Agadir', 'Nador', 'Algeciras'];
   displayLabel = displayLabel;
   statusTone = statusTone;
   shipments: any[] = [];

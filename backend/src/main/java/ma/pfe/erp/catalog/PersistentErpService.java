@@ -3,9 +3,12 @@ package ma.pfe.erp.catalog;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.time.LocalDate;
@@ -43,7 +46,9 @@ public class PersistentErpService {
             ps.setString(2, description.isBlank() ? null : description);
             return ps;
         }, keyHolder);
-        return categoryById(generatedId(keyHolder));
+        var category = categoryById(generatedId(keyHolder));
+        audit("CREATE", "categories", category.get("id"));
+        return category;
     }
 
     public Map<String, Object> updateCategory(long id, Map<String, Object> payload) {
@@ -53,6 +58,7 @@ public class PersistentErpService {
         }
         jdbc.update("UPDATE categories SET nom = ?, description = ? WHERE id = ?",
                 nom, emptyToNull(text(payload.get("description"))), id);
+        audit("UPDATE", "categories", id);
         return categoryById(id);
     }
 
@@ -62,6 +68,7 @@ public class PersistentErpService {
             throw new IllegalArgumentException("Impossible de supprimer une categorie utilisee par des produits");
         }
         jdbc.update("DELETE FROM categories WHERE id = ?", id);
+        audit("DELETE", "categories", id);
     }
 
     public Map<String, Object> categoryById(long id) {
@@ -131,6 +138,10 @@ public class PersistentErpService {
         if (reference.isBlank() || designation.isBlank()) {
             throw new IllegalArgumentException("Reference et designation sont obligatoires");
         }
+        requireNonNegative(decimal(product.stockActuel()), "Le stock ne peut pas etre negatif");
+        requireNonNegative(decimal(product.stockMinimum()), "Le stock minimum ne peut pas etre negatif");
+        requireNonNegative(decimal(product.prixAchat()), "Le prix achat ne peut pas etre negatif");
+        requireNonNegative(decimal(product.prixVente()), "Le prix vente ne peut pas etre negatif");
         var categoryId = product.categoryId();
         if (categoryId == null && product.categorie() != null) {
             categoryId = findOrCreateCategory(text(product.categorie()));
@@ -160,7 +171,9 @@ public class PersistentErpService {
             ps.setString(12, emptyToNull(text(product.fournisseurPrincipal())));
             return ps;
         }, keyHolder);
-        return productById(generatedId(keyHolder));
+        var savedProduct = productById(generatedId(keyHolder));
+        audit("CREATE", "products", savedProduct.get("id"));
+        return savedProduct;
     }
 
     public Map<String, Object> updateProduct(long id, ProductRequest product) {
@@ -169,6 +182,10 @@ public class PersistentErpService {
         if (reference.isBlank() || designation.isBlank()) {
             throw new IllegalArgumentException("Reference et designation sont obligatoires");
         }
+        requireNonNegative(decimal(product.stockActuel()), "Le stock ne peut pas etre negatif");
+        requireNonNegative(decimal(product.stockMinimum()), "Le stock minimum ne peut pas etre negatif");
+        requireNonNegative(decimal(product.prixAchat()), "Le prix achat ne peut pas etre negatif");
+        requireNonNegative(decimal(product.prixVente()), "Le prix vente ne peut pas etre negatif");
         var categoryId = product.categoryId();
         var brandId = findOrCreateBrand(textOrDefault(product.marque(), "Demo"));
         var unitId = findOrCreateUnit(textOrDefault(product.unite(), "Piece"));
@@ -192,6 +209,7 @@ public class PersistentErpService {
                 unitId,
                 emptyToNull(text(product.fournisseurPrincipal())),
                 id);
+        audit("UPDATE", "products", id);
         return productById(id);
     }
 
@@ -201,6 +219,7 @@ public class PersistentErpService {
             throw new IllegalArgumentException("Impossible de supprimer un produit avec des mouvements de stock");
         }
         jdbc.update("DELETE FROM products WHERE id = ?", id);
+        audit("DELETE", "products", id);
     }
 
     public Map<String, Object> productById(long id) {
@@ -229,11 +248,18 @@ public class PersistentErpService {
                 """);
     }
 
+    @Transactional
     public Map<String, Object> addStockMovement(StockMovementRequest movement) {
         var productId = movement.productId();
         var quantite = decimal(movement.quantite());
         var type = textOrDefault(movement.type(), "ENTREE").toUpperCase();
+        if (quantite.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("La quantite doit etre superieure a zero");
+        }
         if (productId != null) {
+            if (type.equals("SORTIE")) {
+                ensureEnoughStock(productId, quantite);
+            }
             var delta = type.equals("SORTIE") ? quantite.negate() : quantite;
             jdbc.update("UPDATE products SET stock_actuel = stock_actuel + ? WHERE id = ?", delta, productId);
         }
@@ -251,8 +277,9 @@ public class PersistentErpService {
             ps.setString(6, textOrDefault(movement.utilisateur(), "Administrateur ERP"));
             return ps;
         }, keyHolder);
-        return jdbc.queryForMap("SELECT id, type, produit, quantite, movement_date AS date FROM stock_movements WHERE id = ?",
-                generatedId(keyHolder));
+        var id = generatedId(keyHolder);
+        audit("CREATE", "stock_movements", id);
+        return jdbc.queryForMap("SELECT id, type, produit, quantite, movement_date AS date FROM stock_movements WHERE id = ?", id);
     }
 
     public List<Map<String, Object>> alerts() {
@@ -289,7 +316,9 @@ public class PersistentErpService {
             ps.setBigDecimal(3, decimal(warehouse.capacite()));
             return ps;
         }, keyHolder);
-        return warehouseById(generatedId(keyHolder));
+        var saved = warehouseById(generatedId(keyHolder));
+        audit("CREATE", "warehouses", saved.get("id"));
+        return saved;
     }
 
     public Map<String, Object> updateWarehouse(long id, WarehouseRequest warehouse) {
@@ -299,6 +328,7 @@ public class PersistentErpService {
         }
         jdbc.update("UPDATE warehouses SET nom = ?, adresse = ?, capacite = ? WHERE id = ?",
                 nom, emptyToNull(text(warehouse.adresse())), decimal(warehouse.capacite()), id);
+        audit("UPDATE", "warehouses", id);
         return warehouseById(id);
     }
 
@@ -320,6 +350,9 @@ public class PersistentErpService {
         if (nom.isBlank()) {
             throw new IllegalArgumentException("Le nom du client est obligatoire");
         }
+        validateEmail(client.email());
+        validatePhone(client.telephone());
+        requireNonNegative(decimal(client.plafondCredit()), "Le plafond credit ne peut pas etre negatif");
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var ps = connection.prepareStatement("""
@@ -336,7 +369,9 @@ public class PersistentErpService {
             ps.setBigDecimal(8, decimal(client.plafondCredit()));
             return ps;
         }, keyHolder);
-        return clientById(generatedId(keyHolder));
+        var saved = clientById(generatedId(keyHolder));
+        audit("CREATE", "clients", saved.get("id"));
+        return saved;
     }
 
     public Map<String, Object> updateClient(long id, ClientRequest client) {
@@ -344,6 +379,9 @@ public class PersistentErpService {
         if (nom.isBlank()) {
             throw new IllegalArgumentException("Le nom du client est obligatoire");
         }
+        validateEmail(client.email());
+        validatePhone(client.telephone());
+        requireNonNegative(decimal(client.plafondCredit()), "Le plafond credit ne peut pas etre negatif");
         jdbc.update("""
                 UPDATE clients
                 SET nom_societe = ?, ice = ?, adresse = ?, telephone = ?, email = ?, pays = ?, ville = ?, plafond_credit = ?
@@ -353,6 +391,7 @@ public class PersistentErpService {
                 emptyToNull(text(client.telephone())), emptyToNull(text(client.email())),
                 emptyToNull(text(client.pays())), emptyToNull(text(client.ville())),
                 decimal(client.plafondCredit()), id);
+        audit("UPDATE", "clients", id);
         return clientById(id);
     }
 
@@ -379,6 +418,8 @@ public class PersistentErpService {
         if (raison.isBlank()) {
             throw new IllegalArgumentException("La raison sociale du fournisseur est obligatoire");
         }
+        validateEmail(supplier.email());
+        validatePhone(supplier.telephone());
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var ps = connection.prepareStatement("""
@@ -388,7 +429,9 @@ public class PersistentErpService {
             fillSupplierStatement(ps, supplier, raison);
             return ps;
         }, keyHolder);
-        return supplierById(generatedId(keyHolder));
+        var saved = supplierById(generatedId(keyHolder));
+        audit("CREATE", "suppliers", saved.get("id"));
+        return saved;
     }
 
     public Map<String, Object> updateSupplier(long id, SupplierRequest supplier) {
@@ -396,6 +439,8 @@ public class PersistentErpService {
         if (raison.isBlank()) {
             throw new IllegalArgumentException("La raison sociale du fournisseur est obligatoire");
         }
+        validateEmail(supplier.email());
+        validatePhone(supplier.telephone());
         jdbc.update("""
                 UPDATE suppliers
                 SET raison_sociale = ?, ice = ?, identifiant_fiscal = ?, rc = ?, adresse = ?, telephone = ?, email = ?, pays = ?, ville = ?
@@ -405,6 +450,7 @@ public class PersistentErpService {
                 emptyToNull(text(supplier.rc())), emptyToNull(text(supplier.adresse())),
                 emptyToNull(text(supplier.telephone())), emptyToNull(text(supplier.email())),
                 emptyToNull(text(supplier.pays())), emptyToNull(text(supplier.ville())), id);
+        audit("UPDATE", "suppliers", id);
         return supplierById(id);
     }
 
@@ -417,41 +463,57 @@ public class PersistentErpService {
                 """, id);
     }
 
-    public List<Map<String, Object>> sales() {
-        return jdbc.queryForList("""
-                SELECT id, numero, client, statut, total, order_date AS date
-                FROM sales_orders
-                ORDER BY order_date DESC
-                """);
+    public Map<String, Object> supplierDetails(long id) {
+        var supplier = new java.util.LinkedHashMap<>(supplierById(id));
+        var name = text(supplier.get("raisonSociale"));
+        supplier.put("totalAchats", jdbc.queryForObject("""
+                SELECT COALESCE(SUM(total), 0)
+                FROM purchase_orders
+                WHERE fournisseur = ?
+                """, BigDecimal.class, name));
+        supplier.put("dernieresCommandes", jdbc.queryForList("""
+                SELECT id, numero, fournisseur, statut, total, order_date AS date
+                FROM purchase_orders
+                WHERE fournisseur = ?
+                ORDER BY order_date DESC, id DESC
+                LIMIT 5
+                """, name));
+        return supplier;
     }
 
+    public List<Map<String, Object>> sales() {
+        return ordersWithLines("sales_orders", "sales_order_lines", "client");
+    }
+
+    @Transactional
     public Map<String, Object> addSale(OrderRequest sale) {
         return addOrder("sales_orders", "client", sale, "VTE");
     }
 
+    @Transactional
     public Map<String, Object> updateSale(long id, OrderRequest sale) {
         return updateOrder("sales_orders", "client", id, sale);
     }
 
     public List<Map<String, Object>> purchases() {
-        return jdbc.queryForList("""
-                SELECT id, numero, fournisseur, statut, total, order_date AS date
-                FROM purchase_orders
-                ORDER BY order_date DESC
-                """);
+        return ordersWithLines("purchase_orders", "purchase_order_lines", "fournisseur");
     }
 
+    @Transactional
     public Map<String, Object> addPurchase(OrderRequest purchase) {
         return addOrder("purchase_orders", "fournisseur", purchase, "ACH");
     }
 
+    @Transactional
     public Map<String, Object> updatePurchase(long id, OrderRequest purchase) {
         return updateOrder("purchase_orders", "fournisseur", id, purchase);
     }
 
     public List<Map<String, Object>> payments() {
         return jdbc.queryForList("""
-                SELECT id, reference, type, montant, statut
+                SELECT id, reference, type, montant, statut,
+                       partner_type AS "partnerType", partner_name AS "partnerName",
+                       order_type AS "orderType", order_id AS "orderId"
                 FROM payments
                 ORDER BY id DESC
                 """);
@@ -461,32 +523,64 @@ public class PersistentErpService {
         var reference = textOrDefault(payment.reference(), "PAY-" + System.currentTimeMillis());
         var type = textOrDefault(payment.type(), "ENCAISSEMENT").toUpperCase();
         var statut = textOrDefault(payment.statut(), "EN_ATTENTE").toUpperCase();
+        var amount = decimal(payment.montant());
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Le montant doit etre superieur a zero");
+        }
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var ps = connection.prepareStatement(
-                    "INSERT INTO payments(reference, type, montant, statut) VALUES (?, ?, ?, ?)",
+                    """
+                    INSERT INTO payments(reference, type, montant, statut, partner_type, partner_name, order_type, order_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
                     new String[]{"id"});
             ps.setString(1, reference);
             ps.setString(2, type);
-            ps.setBigDecimal(3, decimal(payment.montant()));
+            ps.setBigDecimal(3, amount);
             ps.setString(4, statut);
+            ps.setString(5, emptyToNull(text(payment.partnerType())));
+            ps.setString(6, emptyToNull(text(payment.partnerName())));
+            ps.setString(7, emptyToNull(text(payment.orderType())));
+            if (payment.orderId() == null) ps.setObject(8, null); else ps.setLong(8, payment.orderId());
             return ps;
         }, keyHolder);
-        return paymentById(generatedId(keyHolder));
+        var saved = paymentById(generatedId(keyHolder));
+        audit("CREATE", "payments", saved.get("id"));
+        return saved;
     }
 
     public Map<String, Object> updatePayment(long id, PaymentRequest payment) {
-        jdbc.update("UPDATE payments SET reference = ?, type = ?, montant = ?, statut = ? WHERE id = ?",
+        var amount = decimal(payment.montant());
+        if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Le montant doit etre superieur a zero");
+        }
+        jdbc.update("""
+                UPDATE payments
+                SET reference = ?, type = ?, montant = ?, statut = ?, partner_type = ?, partner_name = ?, order_type = ?, order_id = ?
+                WHERE id = ?
+                """,
                 textOrDefault(payment.reference(), "PAY-" + id),
                 textOrDefault(payment.type(), "ENCAISSEMENT").toUpperCase(),
-                decimal(payment.montant()),
+                amount,
                 textOrDefault(payment.statut(), "EN_ATTENTE").toUpperCase(),
+                emptyToNull(text(payment.partnerType())),
+                emptyToNull(text(payment.partnerName())),
+                emptyToNull(text(payment.orderType())),
+                payment.orderId(),
                 id);
+        audit("UPDATE", "payments", id);
         return paymentById(id);
     }
 
     public Map<String, Object> paymentById(long id) {
-        return jdbc.queryForMap("SELECT id, reference, type, montant, statut FROM payments WHERE id = ?", id);
+        return jdbc.queryForMap("""
+                SELECT id, reference, type, montant, statut,
+                       partner_type AS "partnerType", partner_name AS "partnerName",
+                       order_type AS "orderType", order_id AS "orderId"
+                FROM payments
+                WHERE id = ?
+                """, id);
     }
 
     public List<Map<String, Object>> shipments() {
@@ -498,8 +592,8 @@ public class PersistentErpService {
     }
 
     public Map<String, Object> addShipment(ShipmentRequest shipment) {
-        var reference = textOrDefault(shipment.reference(), "IMP-" + System.currentTimeMillis());
         var mode = textOrDefault(shipment.mode(), "MARITIME").toUpperCase();
+        var reference = textOrDefault(shipment.reference(), (mode.startsWith("EXP") ? "EXP-" : "IMP-") + System.currentTimeMillis());
         var statut = textOrDefault(shipment.statut(), "EN_PREPARATION").toUpperCase();
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -513,7 +607,9 @@ public class PersistentErpService {
             ps.setDate(5, dateOrNull(shipment.eta()));
             return ps;
         }, keyHolder);
-        return shipmentById(generatedId(keyHolder));
+        var saved = shipmentById(generatedId(keyHolder));
+        audit("CREATE", "shipments", saved.get("id"));
+        return saved;
     }
 
     public Map<String, Object> updateShipment(long id, ShipmentRequest shipment) {
@@ -528,6 +624,7 @@ public class PersistentErpService {
                 textOrDefault(shipment.statut(), "EN_PREPARATION").toUpperCase(),
                 dateOrNull(shipment.eta()),
                 id);
+        audit("UPDATE", "shipments", id);
         return shipmentById(id);
     }
 
@@ -590,27 +687,56 @@ public class PersistentErpService {
         );
     }
 
+    public List<Map<String, Object>> auditEvents() {
+        return jdbc.queryForList("""
+                SELECT id, actor, action, entity_name AS "entityName", entity_id AS "entityId", created_at AS "createdAt"
+                FROM audit_events
+                ORDER BY created_at DESC, id DESC
+                LIMIT 200
+                """);
+    }
+
+    private List<Map<String, Object>> ordersWithLines(String table, String lineTable, String partnerColumn) {
+        var orders = jdbc.queryForList("""
+                SELECT id, numero, %s, statut, total, order_date AS date, stock_applied AS "stockApplied"
+                FROM %s
+                ORDER BY order_date DESC, id DESC
+                """.formatted(partnerColumn, table));
+        orders.forEach(order -> order.put("lignes", orderLines(lineTable, ((Number) order.get("id")).longValue())));
+        return orders;
+    }
+
     private Map<String, Object> addOrder(String table, String partnerColumn, OrderRequest payload, String prefix) {
         var numero = textOrDefault(payload.numero(), prefix + "-" + System.currentTimeMillis());
         var statut = textOrDefault(payload.statut(), "BROUILLON").toUpperCase();
         var partner = text(partnerColumn.equals("client") ? payload.client() : payload.fournisseur());
+        var total = orderTotal(payload);
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var ps = connection.prepareStatement("""
-                    INSERT INTO %s(numero, %s, statut, total, order_date)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO %s(numero, %s, statut, total, order_date, stock_applied)
+                    VALUES (?, ?, ?, ?, ?, FALSE)
                     """.formatted(table, partnerColumn), new String[]{"id"});
             ps.setString(1, numero);
             ps.setString(2, emptyToNull(partner));
             ps.setString(3, statut);
-            ps.setBigDecimal(4, decimal(payload.total()));
+            ps.setBigDecimal(4, total);
             ps.setDate(5, dateOrToday(payload.date()));
             return ps;
         }, keyHolder);
-        return orderById(table, partnerColumn, generatedId(keyHolder));
+        var id = generatedId(keyHolder);
+        replaceOrderLines(lineTable(table), id, payload.lignes());
+        applyOrderStockIfNeeded(table, partnerColumn, id, statut);
+        audit("CREATE", table, id);
+        return orderById(table, partnerColumn, id);
     }
 
     private Map<String, Object> updateOrder(String table, String partnerColumn, long id, OrderRequest payload) {
+        var alreadyApplied = Boolean.TRUE.equals(jdbc.queryForObject("SELECT stock_applied FROM %s WHERE id = ?".formatted(table), Boolean.class, id));
+        if (alreadyApplied && payload.lignes() != null && !payload.lignes().isEmpty()) {
+            throw new IllegalArgumentException("Impossible de modifier les lignes apres application du stock");
+        }
+        var statut = textOrDefault(payload.statut(), "BROUILLON").toUpperCase();
         jdbc.update("""
                 UPDATE %s
                 SET numero = ?, %s = ?, statut = ?, total = ?, order_date = ?
@@ -618,19 +744,127 @@ public class PersistentErpService {
                 """.formatted(table, partnerColumn),
                 textOrDefault(payload.numero(), (partnerColumn.equals("client") ? "VTE-" : "ACH-") + id),
                 emptyToNull(text(partnerColumn.equals("client") ? payload.client() : payload.fournisseur())),
-                textOrDefault(payload.statut(), "BROUILLON").toUpperCase(),
-                decimal(payload.total()),
+                statut,
+                orderTotal(payload),
                 dateOrToday(payload.date()),
                 id);
+        if (!alreadyApplied && payload.lignes() != null) {
+            replaceOrderLines(lineTable(table), id, payload.lignes());
+        }
+        applyOrderStockIfNeeded(table, partnerColumn, id, statut);
+        audit("UPDATE", table, id);
         return orderById(table, partnerColumn, id);
     }
 
     private Map<String, Object> orderById(String table, String partnerColumn, long id) {
-        return jdbc.queryForMap("""
-                SELECT id, numero, %s, statut, total, order_date AS date
+        var order = jdbc.queryForMap("""
+                SELECT id, numero, %s, statut, total, order_date AS date, stock_applied AS "stockApplied"
                 FROM %s
                 WHERE id = ?
                 """.formatted(partnerColumn, table), id);
+        order.put("lignes", orderLines(lineTable(table), id));
+        return order;
+    }
+
+    private String lineTable(String orderTable) {
+        return orderTable.equals("sales_orders") ? "sales_order_lines" : "purchase_order_lines";
+    }
+
+    private List<Map<String, Object>> orderLines(String lineTable, long orderId) {
+        return jdbc.queryForList("""
+                SELECT l.id, l.product_id AS "productId", COALESCE(p.reference, '') AS reference,
+                       COALESCE(p.designation, l.designation) AS designation,
+                       l.quantite, l.prix_unitaire AS "prixUnitaire", l.remise, l.tva,
+                       l.total_ligne AS "totalLigne"
+                FROM %s l
+                LEFT JOIN products p ON p.id = l.product_id
+                WHERE l.order_id = ?
+                ORDER BY l.id
+                """.formatted(lineTable), orderId);
+    }
+
+    private void replaceOrderLines(String lineTable, long orderId, List<OrderLineRequest> lines) {
+        jdbc.update("DELETE FROM %s WHERE order_id = ?".formatted(lineTable), orderId);
+        if (lines == null || lines.isEmpty()) return;
+        for (var line : lines) {
+            var productId = line.productId();
+            var designation = text(line.designation());
+            if (productId != null && designation.isBlank()) {
+                designation = jdbc.queryForObject("SELECT designation FROM products WHERE id = ?", String.class, productId);
+            }
+            var quantity = decimal(line.quantite());
+            if (quantity.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("La quantite de ligne doit etre superieure a zero");
+            }
+            jdbc.update("""
+                    INSERT INTO %s(order_id, product_id, designation, quantite, prix_unitaire, remise, tva, total_ligne)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """.formatted(lineTable),
+                    orderId,
+                    productId,
+                    emptyToNull(designation),
+                    quantity,
+                    decimal(line.prixUnitaire()),
+                    decimal(line.remise()),
+                    decimal(line.tva()),
+                    lineTotal(line));
+        }
+    }
+
+    private BigDecimal orderTotal(OrderRequest payload) {
+        if (payload.lignes() == null || payload.lignes().isEmpty()) {
+            return decimal(payload.total());
+        }
+        return payload.lignes().stream()
+                .map(this::lineTotal)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal lineTotal(OrderLineRequest line) {
+        var base = decimal(line.quantite()).multiply(decimal(line.prixUnitaire()));
+        var afterDiscount = base.subtract(decimal(line.remise()));
+        var vat = afterDiscount.multiply(decimal(line.tva())).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        return afterDiscount.add(vat).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private void applyOrderStockIfNeeded(String table, String partnerColumn, long orderId, String status) {
+        var isSale = table.equals("sales_orders");
+        var shouldApply = isSale ? List.of("FACTUREE", "LIVREE").contains(status) : status.equals("RECEPTIONNEE");
+        if (!shouldApply) return;
+        var stockApplied = Boolean.TRUE.equals(jdbc.queryForObject("SELECT stock_applied FROM %s WHERE id = ?".formatted(table), Boolean.class, orderId));
+        if (stockApplied) return;
+        var lineTable = lineTable(table);
+        var lines = jdbc.queryForList("""
+                SELECT product_id AS "productId", designation, quantite
+                FROM %s
+                WHERE order_id = ? AND product_id IS NOT NULL
+                """.formatted(lineTable), orderId);
+        if (isSale) {
+            for (var line : lines) {
+                ensureEnoughStock(((Number) line.get("productId")).longValue(), decimal(line.get("quantite")));
+            }
+        }
+        for (var line : lines) {
+            var productId = ((Number) line.get("productId")).longValue();
+            var quantity = decimal(line.get("quantite"));
+            var delta = isSale ? quantity.negate() : quantity;
+            jdbc.update("UPDATE products SET stock_actuel = stock_actuel + ? WHERE id = ?", delta, productId);
+            jdbc.update("""
+                    INSERT INTO stock_movements(type, product_id, produit, quantite, movement_date, utilisateur)
+                    VALUES (?, ?, ?, ?, CURRENT_DATE, ?)
+                    """, isSale ? "SORTIE" : "ENTREE", productId, text(line.get("designation")), quantity, currentActor());
+        }
+        jdbc.update("UPDATE %s SET stock_applied = TRUE WHERE id = ?".formatted(table), orderId);
+        audit(isSale ? "SALE_STOCK_APPLIED" : "PURCHASE_STOCK_APPLIED", table, orderId);
+    }
+
+    private void ensureEnoughStock(long productId, BigDecimal quantity) {
+        var available = jdbc.queryForObject("SELECT stock_actuel FROM products WHERE id = ?", BigDecimal.class, productId);
+        if (available == null || available.compareTo(quantity) < 0) {
+            var designation = jdbc.queryForObject("SELECT designation FROM products WHERE id = ?", String.class, productId);
+            throw new IllegalArgumentException("Stock insuffisant pour " + designation + " (disponible: " + (available == null ? BigDecimal.ZERO : available) + ")");
+        }
     }
 
     private long findOrCreateCategory(String nom) {
@@ -714,6 +948,41 @@ public class PersistentErpService {
         return Long.parseLong(String.valueOf(value));
     }
 
+    private static void requireNonNegative(BigDecimal value, String message) {
+        if (value.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
+    private static void validateEmail(String value) {
+        var email = text(value);
+        if (!email.isBlank() && !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new IllegalArgumentException("Format email invalide");
+        }
+    }
+
+    private static void validatePhone(String value) {
+        var phone = text(value);
+        if (!phone.isBlank() && !phone.matches("^[+0-9 .-]{6,20}$")) {
+            throw new IllegalArgumentException("Format telephone invalide");
+        }
+    }
+
+    public void audit(String action, String entityName, Object entityId) {
+        jdbc.update("""
+                INSERT INTO audit_events(actor, action, entity_name, entity_id)
+                VALUES (?, ?, ?, ?)
+                """, currentActor(), action, entityName, entityId == null ? null : String.valueOf(entityId));
+    }
+
+    private static String currentActor() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return "system";
+        }
+        return authentication.getName();
+    }
+
     public record ProductRequest(String reference, String designation, String description, Long categoryId,
                                  String categorie, String marque, String unite, BigDecimal stockActuel,
                                  BigDecimal stockMinimum, BigDecimal stockMaximum, BigDecimal prixAchat,
@@ -731,9 +1000,13 @@ public class PersistentErpService {
                                   String adresse, String telephone, String email, String pays, String ville) {}
 
     public record OrderRequest(String numero, String client, String fournisseur, String statut, BigDecimal total,
-                               String date) {}
+                               String date, List<OrderLineRequest> lignes) {}
 
-    public record PaymentRequest(String reference, String type, BigDecimal montant, String statut) {}
+    public record OrderLineRequest(Long productId, String designation, BigDecimal quantite, BigDecimal prixUnitaire,
+                                   BigDecimal remise, BigDecimal tva) {}
+
+    public record PaymentRequest(String reference, String type, BigDecimal montant, String statut,
+                                 String partnerType, String partnerName, String orderType, Long orderId) {}
 
     public record ShipmentRequest(String reference, String mode, String port, String statut, String eta) {}
 }

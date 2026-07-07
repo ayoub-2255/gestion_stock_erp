@@ -36,7 +36,10 @@ import { AuthService } from '../core/auth.service';
 
             <label>
               <span class="erp-label">Mot de passe</span>
-              <input class="erp-input min-h-11 text-base" autocomplete="current-password" type="password" formControlName="password">
+              <div class="flex gap-2">
+                <input class="erp-input min-h-11 flex-1 text-base" autocomplete="current-password" [type]="showPassword ? 'text' : 'password'" formControlName="password">
+                <button class="erp-button min-h-11" type="button" (click)="showPassword = !showPassword">{{ showPassword ? 'Masquer' : 'Voir' }}</button>
+              </div>
             </label>
 
             <div class="erp-alert-danger" *ngIf="error">{{ error }}</div>
@@ -60,6 +63,7 @@ import { AuthService } from '../core/auth.service';
 })
 export class LoginComponent {
   loading = false;
+  showPassword = false;
   error = '';
   form = this.fb.group({
     email: ['admin@erp.local', [Validators.required, Validators.email]],

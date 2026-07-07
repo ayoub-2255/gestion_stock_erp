@@ -35,6 +35,11 @@ public class PartnersController {
         return data.suppliers();
     }
 
+    @GetMapping("/suppliers/{id}")
+    public Map<String, Object> supplierDetails(@PathVariable long id) {
+        return data.supplierDetails(id);
+    }
+
     @PostMapping("/suppliers")
     public Map<String, Object> addSupplier(@RequestBody PersistentErpService.SupplierRequest supplier) {
         return data.addSupplier(supplier);

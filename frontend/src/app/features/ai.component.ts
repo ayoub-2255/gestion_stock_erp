@@ -64,7 +64,9 @@ export class AiComponent {
   prompts = [
     'Quels produits sont en rupture ?',
     'Resume les risques de stock cette semaine.',
-    'Quelles ventes peuvent etre bloquees par le stock ?'
+    'Quelles ventes peuvent etre bloquees par le stock ?',
+    'Quels paiements dois-je relancer ?',
+    'Propose un plan de reassort prioritaire.'
   ];
   contextCards = [
     { title: 'Stock', text: 'Produits, seuils minimums, mouvements et alertes.' },

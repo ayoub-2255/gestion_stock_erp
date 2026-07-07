@@ -139,7 +139,8 @@ CREATE TABLE IF NOT EXISTS sales_orders (
   client VARCHAR(180),
   statut VARCHAR(60) NOT NULL,
   total NUMERIC(14,2) NOT NULL DEFAULT 0,
-  order_date DATE NOT NULL DEFAULT CURRENT_DATE
+  order_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  stock_applied BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS purchase_orders (
@@ -148,7 +149,35 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
   fournisseur VARCHAR(180),
   statut VARCHAR(60) NOT NULL,
   total NUMERIC(14,2) NOT NULL DEFAULT 0,
-  order_date DATE NOT NULL DEFAULT CURRENT_DATE
+  order_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  stock_applied BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS stock_applied BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS stock_applied BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS sales_order_lines (
+  id BIGSERIAL PRIMARY KEY,
+  order_id BIGINT NOT NULL REFERENCES sales_orders(id) ON DELETE CASCADE,
+  product_id BIGINT REFERENCES products(id) ON DELETE SET NULL,
+  designation VARCHAR(180),
+  quantite NUMERIC(14,2) NOT NULL DEFAULT 0,
+  prix_unitaire NUMERIC(14,2) NOT NULL DEFAULT 0,
+  remise NUMERIC(14,2) NOT NULL DEFAULT 0,
+  tva NUMERIC(14,2) NOT NULL DEFAULT 0,
+  total_ligne NUMERIC(14,2) NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS purchase_order_lines (
+  id BIGSERIAL PRIMARY KEY,
+  order_id BIGINT NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+  product_id BIGINT REFERENCES products(id) ON DELETE SET NULL,
+  designation VARCHAR(180),
+  quantite NUMERIC(14,2) NOT NULL DEFAULT 0,
+  prix_unitaire NUMERIC(14,2) NOT NULL DEFAULT 0,
+  remise NUMERIC(14,2) NOT NULL DEFAULT 0,
+  tva NUMERIC(14,2) NOT NULL DEFAULT 0,
+  total_ligne NUMERIC(14,2) NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS payments (
@@ -156,8 +185,17 @@ CREATE TABLE IF NOT EXISTS payments (
   reference VARCHAR(80) UNIQUE NOT NULL,
   type VARCHAR(60) NOT NULL,
   montant NUMERIC(14,2) NOT NULL DEFAULT 0,
-  statut VARCHAR(60) NOT NULL
+  statut VARCHAR(60) NOT NULL,
+  partner_type VARCHAR(40),
+  partner_name VARCHAR(180),
+  order_type VARCHAR(40),
+  order_id BIGINT
 );
+
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS partner_type VARCHAR(40);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS partner_name VARCHAR(180);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS order_type VARCHAR(40);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS order_id BIGINT;
 
 CREATE TABLE IF NOT EXISTS shipments (
   id BIGSERIAL PRIMARY KEY,
@@ -171,6 +209,8 @@ CREATE TABLE IF NOT EXISTS shipments (
 CREATE INDEX IF NOT EXISTS idx_products_reference ON products(reference);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
 CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id);
+CREATE INDEX IF NOT EXISTS idx_sales_order_lines_order ON sales_order_lines(order_id);
+CREATE INDEX IF NOT EXISTS idx_purchase_order_lines_order ON purchase_order_lines(order_id);
 
 INSERT INTO categories(nom, description) VALUES
   ('PVC', 'Produits plastiques et PVC'),

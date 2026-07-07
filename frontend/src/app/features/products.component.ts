@@ -2,6 +2,8 @@ import { Component, OnInit } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { DecimalPipe, NgFor, NgIf } from '@angular/common';
 import { ApiService } from '../core/api.service';
+import { AuthService } from '../core/auth.service';
+import { debounceTime } from 'rxjs';
 
 @Component({
   standalone: true,
@@ -15,7 +17,7 @@ import { ApiService } from '../core/api.service';
       </div>
       <div class="flex flex-wrap gap-2">
         <button class="erp-button" (click)="load()" [disabled]="loading">Actualiser</button>
-        <button class="erp-button-primary" (click)="openCreate()">Ajouter produit</button>
+        <button class="erp-button-primary" (click)="openCreate()" *ngIf="canWrite">Ajouter produit</button>
       </div>
     </div>
 
@@ -61,11 +63,11 @@ import { ApiService } from '../core/api.service';
               <option *ngFor="let s of suppliers" [value]="s.raisonSociale">{{ s.raisonSociale }}</option>
             </select>
           </label>
-          <label><span class="erp-label">Stock</span><input class="erp-input" type="number" formControlName="stockActuel"></label>
-          <label><span class="erp-label">Stock minimum</span><input class="erp-input" type="number" formControlName="stockMinimum"></label>
-          <label><span class="erp-label">Stock maximum</span><input class="erp-input" type="number" formControlName="stockMaximum"></label>
-          <label><span class="erp-label">Prix achat</span><input class="erp-input" type="number" formControlName="prixAchat"></label>
-          <label><span class="erp-label">Prix vente</span><input class="erp-input" type="number" formControlName="prixVente"></label>
+          <label><span class="erp-label">Stock</span><input class="erp-input" type="number" min="0" formControlName="stockActuel"></label>
+          <label><span class="erp-label">Stock minimum</span><input class="erp-input" type="number" min="0" formControlName="stockMinimum"></label>
+          <label><span class="erp-label">Stock maximum</span><input class="erp-input" type="number" min="0" formControlName="stockMaximum"></label>
+          <label><span class="erp-label">Prix achat</span><input class="erp-input" type="number" min="0" formControlName="prixAchat"></label>
+          <label><span class="erp-label">Prix vente</span><input class="erp-input" type="number" min="0" formControlName="prixVente"></label>
           <button class="erp-button-primary md:col-span-2 xl:col-span-3" [disabled]="form.invalid || saving || !suppliers.length">{{ saving ? 'Enregistrement...' : (editingId ? 'Mettre a jour' : 'Ajouter le produit') }}</button>
         </form>
       </div>
@@ -86,7 +88,6 @@ import { ApiService } from '../core/api.service';
               <input type="checkbox" [formControl]="filters.controls.lowStock">
               Sous seuil
             </label>
-            <button class="erp-button-primary" (click)="load()">Filtrer</button>
           </div>
         </div>
 
@@ -108,8 +109,9 @@ import { ApiService } from '../core/api.service';
                 <td>{{ margin(p) | number:'1.0-0' }} MAD</td>
                 <td>
                   <div class="flex gap-2">
-                    <button class="erp-button" (click)="edit(p)">Editer</button>
-                    <button class="erp-button-danger" (click)="deleteProduct(p.id)">Supprimer</button>
+                    <button class="erp-button" (click)="edit(p)" *ngIf="canWrite">Editer</button>
+                    <button class="erp-button-danger" (click)="deleteProduct(p.id)" *ngIf="canWrite">Supprimer</button>
+                    <span *ngIf="!canWrite">Lecture seule</span>
                   </div>
                 </td>
               </tr>
@@ -142,11 +144,11 @@ export class ProductsComponent implements OnInit {
     marque: [''],
     unite: ['Piece'],
     fournisseurPrincipal: ['', Validators.required],
-    stockActuel: [0],
-    stockMinimum: [0],
-    stockMaximum: [0],
-    prixAchat: [0],
-    prixVente: [0]
+    stockActuel: [0, [Validators.min(0)]],
+    stockMinimum: [0, [Validators.min(0)]],
+    stockMaximum: [0, [Validators.min(0)]],
+    prixAchat: [0, [Validators.min(0)]],
+    prixVente: [0, [Validators.min(0)]]
   });
   filters = this.fb.group({
     search: [''],
@@ -154,11 +156,16 @@ export class ProductsComponent implements OnInit {
     lowStock: [false]
   });
 
-  constructor(private api: ApiService, private fb: FormBuilder) {}
+  constructor(private api: ApiService, private fb: FormBuilder, private auth: AuthService) {}
+
+  get canWrite() {
+    return this.auth.hasRole('ADMINISTRATEUR', 'RESPONSABLE_STOCK');
+  }
 
   ngOnInit() {
     this.loadReferentials();
     this.loadSuppliers();
+    this.filters.valueChanges.pipe(debounceTime(250)).subscribe(() => this.load());
     this.load();
   }
 

@@ -12,7 +12,11 @@ import { ApiService } from '../core/api.service';
         <h2 class="erp-title">Vue stock</h2>
         <p class="erp-subtitle">Surveillez les niveaux et les alertes sans melanger la saisie operationnelle.</p>
       </div>
-      <button class="erp-button" (click)="load()">Actualiser</button>
+      <div class="flex flex-wrap gap-2">
+        <button class="erp-button" (click)="downloadReport('csv')">CSV</button>
+        <button class="erp-button" (click)="downloadReport('pdf')">PDF</button>
+        <button class="erp-button" (click)="load()">Actualiser</button>
+      </div>
     </div>
 
     <section class="mb-4 grid gap-3 md:grid-cols-4">
@@ -85,6 +89,7 @@ export class StockComponent implements OnInit {
   alerts: any[] = [];
   warehouses: any[] = [];
   products: any[] = [];
+  error = '';
 
   constructor(private api: ApiService) {}
 
@@ -105,5 +110,21 @@ export class StockComponent implements OnInit {
 
   isLow(product: any) {
     return Number(product.stockActuel || 0) <= Number(product.stockMinimum || 0);
+  }
+
+  downloadReport(format: 'csv' | 'pdf') {
+    this.api.downloadReport('stock', format).subscribe({
+      next: blob => this.saveBlob(blob, `rapport-stock.${format}`),
+      error: () => this.error = 'Impossible de telecharger le rapport stock.'
+    });
+  }
+
+  private saveBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 }

@@ -78,6 +78,20 @@ export interface Order {
   statut: string;
   total: number;
   date: string;
+  stockApplied?: boolean;
+  lignes?: OrderLine[];
+}
+
+export interface OrderLine {
+  id?: number;
+  productId?: number | null;
+  reference?: string;
+  designation?: string | null;
+  quantite: number;
+  prixUnitaire: number;
+  remise: number;
+  tva: number;
+  totalLigne?: number;
 }
 
 export interface Payment {
@@ -86,6 +100,10 @@ export interface Payment {
   type: string;
   montant: number;
   statut: string;
+  partnerType?: string | null;
+  partnerName?: string | null;
+  orderType?: string | null;
+  orderId?: number | null;
 }
 
 export interface Shipment {
@@ -122,8 +140,27 @@ export interface Supplier {
   ville?: string | null;
 }
 
+export interface UserAccount {
+  id: number;
+  nom: string;
+  email: string;
+  role: 'ADMINISTRATEUR' | 'COMMERCIAL' | 'RESPONSABLE_STOCK';
+  actif: boolean;
+  lastLoginAt?: string | null;
+  createdAt?: string;
+}
+
 export interface DashboardData {
   [key: string]: unknown;
+}
+
+export interface AuditEvent {
+  id: number;
+  actor?: string;
+  action: string;
+  entityName?: string;
+  entityId?: string;
+  createdAt: string;
 }
 
 export interface CategoryRequest {
@@ -168,6 +205,16 @@ export interface OrderRequest {
   statut?: string | null;
   total?: number | null;
   date?: string | null;
+  lignes?: OrderLineRequest[];
+}
+
+export interface OrderLineRequest {
+  productId?: number | null;
+  designation?: string | null;
+  quantite?: number | null;
+  prixUnitaire?: number | null;
+  remise?: number | null;
+  tva?: number | null;
 }
 
 export interface PaymentRequest {
@@ -175,6 +222,10 @@ export interface PaymentRequest {
   type?: string | null;
   montant?: number | null;
   statut?: string | null;
+  partnerType?: string | null;
+  partnerName?: string | null;
+  orderType?: string | null;
+  orderId?: number | null;
 }
 
 export interface ShipmentRequest {
@@ -256,8 +307,19 @@ export class ApiService {
   addClient(client: ClientRequest) { return this.http.post<Client>('/api/v1/partners/clients', client); }
   updateClient(id: number, client: ClientRequest) { return this.http.put<Client>(`/api/v1/partners/clients/${id}`, client); }
   suppliers() { return this.http.get<Supplier[]>('/api/v1/partners/suppliers'); }
+  supplierDetails(id: number) { return this.http.get<Supplier & { totalAchats: number; dernieresCommandes: Order[] }>(`/api/v1/partners/suppliers/${id}`); }
   addSupplier(supplier: SupplierRequest) { return this.http.post<Supplier>('/api/v1/partners/suppliers', supplier); }
   updateSupplier(id: number, supplier: SupplierRequest) { return this.http.put<Supplier>(`/api/v1/partners/suppliers/${id}`, supplier); }
 
   ai(question: string) { return this.http.post<{ answer: string; provider?: string }>('/api/v1/ai/chat', { question }); }
+  auditEvents() { return this.http.get<AuditEvent[]>('/api/v1/audit/events'); }
+  adminUsers() { return this.http.get<UserAccount[]>('/api/v1/admin/users'); }
+  updateUser(id: number, payload: { role: UserAccount['role']; actif: boolean }) { return this.http.patch<UserAccount>(`/api/v1/admin/users/${id}`, payload); }
+  activeUsers() { return this.http.get<UserAccount[]>('/api/v1/users/active'); }
+
+  downloadReport(type: 'stock' | 'sales' | 'purchases' | 'payments', format: 'csv' | 'pdf') {
+    return this.http.get(`/api/v1/reports/${type}.${format}`, {
+      responseType: 'blob'
+    });
+  }
 }
