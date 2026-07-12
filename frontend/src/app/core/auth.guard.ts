@@ -13,3 +13,9 @@ export const authGuard: CanActivateFn = (_route, state) => {
   }
   return router.parseUrl('/login');
 };
+
+export const entryGuard: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  return router.parseUrl(auth.isLoggedIn() ? '/dashboard' : '/login');
+};

@@ -16,7 +16,7 @@ import { ShipmentsComponent } from './features/shipments.component';
 import { AiComponent } from './features/ai.component';
 import { AuditComponent } from './features/audit.component';
 import { UsersComponent } from './features/users.component';
-import { authGuard } from './core/auth.guard';
+import { authGuard, entryGuard } from './core/auth.guard';
 import { ClientsComponent } from './features/clients.component';
 import { LandingComponent } from './features/landing.component';
 import { ProfileComponent } from './features/profile.component';
@@ -25,7 +25,7 @@ export const routes: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'register', component: RegisterComponent },
   { path: 'forgot-password', component: ForgotPasswordComponent },
-  { path: '', component: LandingComponent },
+  { path: '', component: LandingComponent, canActivate: [entryGuard] },
   { path: 'dashboard', component: DashboardComponent, canActivate: [authGuard] },
   { path: 'produits', component: ProductsComponent, canActivate: [authGuard] },
   { path: 'categories', component: CategoriesComponent, canActivate: [authGuard] },
