@@ -11,6 +11,7 @@ export interface CurrentUser {
   nom: string;
   email: string;
   roles: string[];
+  mustChangePassword?: boolean;
 }
 
 export function currentAuthToken(): string | null {
@@ -26,14 +27,14 @@ export class AuthService {
   constructor(private http: HttpClient, private router: Router) {}
 
   login(email: string, password: string) {
-    return this.http.post<{ token: string; nom: string; email: string; roles: string[] }>('/api/v1/auth/login', { email, password })
+    return this.http.post<{ token: string; nom: string; email: string; roles: string[]; mustChangePassword: boolean }>('/api/v1/auth/login', { email, password })
       .pipe(tap(response => {
         this.storeSession(response);
       }));
   }
 
   register(nom: string, email: string, password: string) {
-    return this.http.post<{ token: string; nom: string; email: string; roles: string[] }>('/api/v1/auth/register', { nom, email, password })
+    return this.http.post<{ token: string; nom: string; email: string; roles: string[]; mustChangePassword: boolean }>('/api/v1/auth/register', { nom, email, password })
       .pipe(tap(response => this.storeSession(response)));
   }
 
@@ -82,8 +83,8 @@ export class AuthService {
     }
   }
 
-  private storeSession(response: { token: string; nom: string; email: string; roles: string[] }) {
-    const user = { nom: response.nom, email: response.email, roles: response.roles };
+  private storeSession(response: { token: string; nom: string; email: string; roles: string[]; mustChangePassword?: boolean }) {
+    const user = { nom: response.nom, email: response.email, roles: response.roles, mustChangePassword: response.mustChangePassword };
     memoryToken = response.token;
     this.memoryUser = user;
     this.writeStorage(tokenKey, response.token);

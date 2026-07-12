@@ -33,7 +33,7 @@ public class AuthController {
         ensureDemoUsers();
         var email = request.email().toLowerCase();
         var users = jdbc.query("""
-                SELECT id, nom, email, password_hash, role, actif
+                SELECT id, nom, email, password_hash, role, actif, must_change_password
                 FROM app_users
                 WHERE lower(email) = lower(?)
                 """, this::mapUser, email);
@@ -65,7 +65,7 @@ public class AuthController {
         var users = jdbc.query("""
                 INSERT INTO app_users(nom, email, password_hash, role, actif)
                 VALUES (?, ?, ?, 'COMMERCIAL', TRUE)
-                RETURNING id, nom, email, password_hash, role, actif
+                RETURNING id, nom, email, password_hash, role, actif, must_change_password
                 """, this::mapUser, request.nom(), request.email().toLowerCase(), passwordEncoder.encode(request.password()));
         recordLogin(request.email(), "REGISTERED", "Compte cree");
         return authResponse(users.get(0));
@@ -99,7 +99,7 @@ public class AuthController {
             throw new IllegalArgumentException("Code invalide ou expire");
         }
         var token = tokens.get(0);
-        jdbc.update("UPDATE app_users SET password_hash = ? WHERE id = ?",
+        jdbc.update("UPDATE app_users SET password_hash = ?, must_change_password = FALSE WHERE id = ?",
                 passwordEncoder.encode(request.password()), token.get("userId"));
         jdbc.update("UPDATE password_reset_tokens SET used_at = now() WHERE id = ?", token.get("id"));
         jdbc.update("""
@@ -112,7 +112,7 @@ public class AuthController {
     private AuthResponse authResponse(UserAccount user) {
         var email = user.email();
         var roles = roles(user.role());
-        return new AuthResponse(tokenService.issueToken(email, roles), user.nom(), email, roles);
+        return new AuthResponse(tokenService.issueToken(email, roles), user.nom(), email, roles, user.mustChangePassword());
     }
 
     private UserAccount mapUser(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
@@ -122,7 +122,8 @@ public class AuthController {
                 rs.getString("email"),
                 rs.getString("password_hash"),
                 rs.getString("role"),
-                rs.getBoolean("actif")
+                rs.getBoolean("actif"),
+                rs.getBoolean("must_change_password")
         );
     }
 
@@ -139,8 +140,8 @@ public class AuthController {
             return;
         }
         jdbc.update("""
-                INSERT INTO app_users(nom, email, password_hash, role, actif)
-                VALUES (?, ?, ?, ?, TRUE)
+                INSERT INTO app_users(nom, email, password_hash, role, actif, must_change_password)
+                VALUES (?, ?, ?, ?, TRUE, FALSE)
                 """, nom, email, passwordEncoder.encode(password), role);
     }
 
@@ -190,7 +191,7 @@ public class AuthController {
         }
     }
 
-    public record AuthResponse(String token, String nom, String email, List<String> roles) {}
+    public record AuthResponse(String token, String nom, String email, List<String> roles, boolean mustChangePassword) {}
     public record ResetResponse(String message, String resetToken) {}
-    private record UserAccount(long id, String nom, String email, String passwordHash, String role, boolean actif) {}
+    private record UserAccount(long id, String nom, String email, String passwordHash, String role, boolean actif, boolean mustChangePassword) {}
 }

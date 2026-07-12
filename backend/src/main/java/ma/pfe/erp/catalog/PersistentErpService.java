@@ -339,7 +339,7 @@ public class PersistentErpService {
     public List<Map<String, Object>> clients() {
         return jdbc.queryForList("""
                 SELECT id, nom_societe AS "nomSociete", ice, adresse, telephone, email, pays, ville,
-                       plafond_credit AS "plafondCredit"
+                       plafond_credit AS "plafondCredit", logo_path AS "logoPath"
                 FROM clients
                 ORDER BY nom_societe
                 """);
@@ -398,16 +398,24 @@ public class PersistentErpService {
     public Map<String, Object> clientById(long id) {
         return jdbc.queryForMap("""
                 SELECT id, nom_societe AS "nomSociete", ice, adresse, telephone, email, pays, ville,
-                       plafond_credit AS "plafondCredit"
+                       plafond_credit AS "plafondCredit", logo_path AS "logoPath"
                 FROM clients
                 WHERE id = ?
                 """, id);
     }
 
+    public Map<String, Object> clientDetails(long id) {
+        var client = new java.util.LinkedHashMap<>(clientById(id));
+        var name = text(client.get("nomSociete"));
+        client.put("totalVentes", jdbc.queryForObject("SELECT COALESCE(SUM(total),0) FROM sales_orders WHERE client=?", BigDecimal.class, name));
+        client.put("dernieresCommandes", jdbc.queryForList("SELECT id,numero,client,statut,total,order_date AS date FROM sales_orders WHERE client=? ORDER BY order_date DESC,id DESC LIMIT 5", name));
+        return client;
+    }
+
     public List<Map<String, Object>> suppliers() {
         return jdbc.queryForList("""
                 SELECT id, raison_sociale AS "raisonSociale", ice, identifiant_fiscal AS "if", rc,
-                       adresse, telephone, email, pays, ville
+                       adresse, telephone, email, pays, ville, logo_path AS "logoPath"
                 FROM suppliers
                 ORDER BY raison_sociale
                 """);
@@ -457,7 +465,7 @@ public class PersistentErpService {
     public Map<String, Object> supplierById(long id) {
         return jdbc.queryForMap("""
                 SELECT id, raison_sociale AS "raisonSociale", ice, identifiant_fiscal AS "if", rc,
-                       adresse, telephone, email, pays, ville
+                       adresse, telephone, email, pays, ville, logo_path AS "logoPath"
                 FROM suppliers
                 WHERE id = ?
                 """, id);

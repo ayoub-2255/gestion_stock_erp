@@ -1,12 +1,12 @@
 import { Component, OnInit } from '@angular/core';
 import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
-import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormArray, FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService, Client, Order, Product } from '../core/api.service';
 import { displayLabel, saleStatusOptions, statusTone } from '../core/display-labels';
 
 @Component({
   standalone: true,
-  imports: [DecimalPipe, NgClass, NgFor, NgIf, ReactiveFormsModule],
+  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule],
   template: `
     <div class="erp-section-head">
       <div>
@@ -16,6 +16,7 @@ import { displayLabel, saleStatusOptions, statusTone } from '../core/display-lab
       </div>
       <div class="flex flex-wrap gap-2">
         <button class="erp-button" (click)="downloadReport('csv')">CSV</button>
+        <button class="erp-button" (click)="downloadReport('xlsx')">Excel</button>
         <button class="erp-button" (click)="downloadReport('pdf')">PDF</button>
         <button class="erp-button-primary" (click)="openForm()" *ngIf="!formOpen">Nouvelle vente</button>
       </div>
@@ -27,7 +28,7 @@ import { displayLabel, saleStatusOptions, statusTone } from '../core/display-lab
     </div>
 
     <section class="grid gap-4">
-      <div class="erp-panel" *ngIf="formOpen">
+      <div class="erp-panel fixed inset-x-4 top-8 z-50 max-h-[90vh] overflow-auto shadow-2xl md:inset-x-[10vw]" *ngIf="formOpen" role="dialog" aria-modal="true">
         <div class="mb-4 flex items-start justify-between gap-3">
           <div>
             <h3 class="text-lg font-black text-slate-950">Nouvelle vente</h3>
@@ -90,11 +91,12 @@ import { displayLabel, saleStatusOptions, statusTone } from '../core/display-lab
           </div>
           <button class="erp-button" (click)="load()">Actualiser</button>
         </div>
+        <input class="erp-input mb-4 mt-0 max-w-md" [(ngModel)]="search" (ngModelChange)="page=0" placeholder="Rechercher numero, client ou statut...">
         <div class="erp-table-wrap">
           <table class="erp-table">
-            <thead><tr><th>Numero</th><th>Client</th><th>Statut</th><th>Total</th><th>Stock</th><th>Lignes</th><th>Date</th></tr></thead>
+            <thead><tr><th>Numero</th><th>Client</th><th>Statut</th><th>Total</th><th>Stock</th><th>Lignes</th><th>Date</th><th>Document</th></tr></thead>
             <tbody>
-              <tr *ngFor="let row of sales">
+              <tr *ngFor="let row of displayedSales">
                 <td class="font-black text-slate-950">{{ row.numero }}</td>
                 <td>{{ row.client }}</td>
                 <td><span class="erp-badge" [ngClass]="statusTone(row.statut)">{{ displayLabel(row.statut) }}</span></td>
@@ -105,11 +107,13 @@ import { displayLabel, saleStatusOptions, statusTone } from '../core/display-lab
                   <span *ngIf="!row.lignes?.length">-</span>
                 </td>
                 <td>{{ row.date }}</td>
+                <td><button class="erp-button" (click)="downloadDocument(row)">Bon PDF</button></td>
               </tr>
             </tbody>
           </table>
         </div>
         <p class="erp-empty mt-4" *ngIf="!sales.length">Aucune vente enregistree.</p>
+        <div class="mt-4 flex justify-end gap-2"><button class="erp-button" [disabled]="page===0" (click)="page=page-1">Precedent</button><span class="px-3 py-2">{{page+1}} / {{salePages}}</span><button class="erp-button" [disabled]="page+1>=salePages" (click)="page=page+1">Suivant</button></div>
       </div>
     </section>
   `
@@ -122,6 +126,11 @@ export class SalesComponent implements OnInit {
   products: Product[] = [];
   clients: Client[] = [];
   formOpen = false;
+  search = '';
+  page = 0;
+  get filteredSales() { const q=this.search.toLowerCase(); return this.sales.filter(s=>[s.numero,s.client,s.statut].some(v=>String(v||'').toLowerCase().includes(q))); }
+  get displayedSales() { return this.filteredSales.slice(this.page*20,this.page*20+20); }
+  get salePages() { return Math.max(1,Math.ceil(this.filteredSales.length/20)); }
   saving = false;
   success = '';
   error = '';
@@ -231,12 +240,16 @@ export class SalesComponent implements OnInit {
     this.error = '';
   }
 
-  downloadReport(format: 'csv' | 'pdf') {
+  downloadReport(format: 'csv' | 'xlsx' | 'pdf') {
     this.clearMessages();
     this.api.downloadReport('sales', format).subscribe({
       next: blob => this.saveBlob(blob, `rapport-sales.${format}`),
       error: () => this.error = 'Impossible de telecharger le rapport ventes.'
     });
+  }
+
+  downloadDocument(row: Order) {
+    this.api.downloadDocument('sale', row.id).subscribe({ next: blob => this.saveBlob(blob, `vente-${row.numero}.pdf`), error: () => this.error = 'Impossible de generer le bon de livraison.' });
   }
 
   private saveBlob(blob: Blob, filename: string) {

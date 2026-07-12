@@ -1,11 +1,11 @@
 import { Component, OnInit } from '@angular/core';
 import { NgFor, NgIf } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService, Order, Supplier } from '../core/api.service';
 
 @Component({
   standalone: true,
-  imports: [NgFor, NgIf, ReactiveFormsModule],
+  imports: [NgFor, NgIf, FormsModule, ReactiveFormsModule],
   template: `
     <div class="erp-section-head">
       <div>
@@ -22,7 +22,7 @@ import { ApiService, Order, Supplier } from '../core/api.service';
     </div>
 
     <section class="grid gap-4">
-      <div class="erp-panel" *ngIf="formOpen">
+      <div class="erp-panel fixed inset-x-4 top-8 z-50 max-h-[90vh] overflow-auto shadow-2xl md:inset-x-[15vw]" *ngIf="formOpen" role="dialog" aria-modal="true">
         <div class="mb-4 flex items-start justify-between gap-3">
           <div>
             <h3 class="text-lg font-black text-slate-950">{{ editingId ? 'Modifier fournisseur' : 'Nouveau fournisseur' }}</h3>
@@ -52,11 +52,12 @@ import { ApiService, Order, Supplier } from '../core/api.service';
           </div>
           <button class="erp-button" (click)="load()">Actualiser</button>
         </div>
+        <input class="erp-input mb-4 mt-0 max-w-md" [(ngModel)]="search" (ngModelChange)="page=0" placeholder="Rechercher un fournisseur...">
         <div class="erp-table-wrap">
           <table class="erp-table">
             <thead><tr><th>Raison sociale</th><th>ICE</th><th>Pays</th><th>Ville</th><th>Telephone</th><th>Actions</th></tr></thead>
             <tbody>
-              <tr *ngFor="let s of suppliers">
+              <tr *ngFor="let s of displayedSuppliers">
                 <td class="font-black text-slate-950">{{ s.raisonSociale }}</td>
                 <td>{{ s.ice || '-' }}</td>
                 <td>{{ s.pays || '-' }}</td>
@@ -66,6 +67,7 @@ import { ApiService, Order, Supplier } from '../core/api.service';
                   <div class="flex gap-2">
                     <button class="erp-button" (click)="showDetails(s)">Fiche</button>
                     <button class="erp-button" (click)="edit(s)">Editer</button>
+                    <button class="erp-button" (click)="downloadDocument(s)">PDF</button>
                   </div>
                 </td>
               </tr>
@@ -73,6 +75,7 @@ import { ApiService, Order, Supplier } from '../core/api.service';
           </table>
         </div>
         <p class="erp-empty mt-4" *ngIf="!suppliers.length">Aucun fournisseur enregistre.</p>
+        <div class="mt-4 flex justify-end gap-2"><button class="erp-button" [disabled]="page===0" (click)="page=page-1">Precedent</button><span class="px-3 py-2">{{page+1}} / {{supplierPages}}</span><button class="erp-button" [disabled]="page+1>=supplierPages" (click)="page=page+1">Suivant</button></div>
       </div>
 
       <div class="erp-panel" *ngIf="selectedSupplier">
@@ -89,6 +92,7 @@ import { ApiService, Order, Supplier } from '../core/api.service';
           <div class="rounded-md border border-slate-200 bg-slate-50 p-3"><span class="erp-label">Ville</span><strong>{{ selectedSupplier.ville || '-' }}</strong></div>
           <div class="rounded-md border border-slate-200 bg-slate-50 p-3"><span class="erp-label">Total achats</span><strong>{{ selectedSupplier.totalAchats || 0 }} MAD</strong></div>
         </div>
+        <label class="erp-label mt-4">Logo fournisseur<input class="erp-input max-w-md" type="file" accept="image/jpeg,image/png,image/webp" (change)="uploadLogo($event)"></label>
         <h4 class="mt-4 text-sm font-black text-slate-950">Dernieres commandes</h4>
         <div class="mt-2 grid gap-2">
           <div class="rounded-md border border-slate-200 p-3 text-sm" *ngFor="let order of selectedSupplier.dernieresCommandes || []">
@@ -108,6 +112,21 @@ export class SuppliersComponent implements OnInit {
   editingId: number | null = null;
   success = '';
   error = '';
+  search = '';
+  page = 0;
+  get filteredSuppliers() { const q=this.search.toLowerCase(); return this.suppliers.filter(s => [s.raisonSociale,s.ice,s.email,s.ville].some(v => String(v||'').toLowerCase().includes(q))); }
+  get displayedSuppliers() { return this.filteredSuppliers.slice(this.page*20,this.page*20+20); }
+  get supplierPages() { return Math.max(1,Math.ceil(this.filteredSuppliers.length/20)); }
+
+  downloadDocument(supplier: Supplier) {
+    this.api.downloadDocument('supplier', supplier.id).subscribe({next: blob => { const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=`fournisseur-${supplier.id}.pdf`; a.click(); URL.revokeObjectURL(url); }, error: () => this.error='PDF fournisseur indisponible.'});
+  }
+
+  uploadLogo(event: Event) {
+    const file = (event.target as HTMLInputElement).files?.[0];
+    if (!file || !this.selectedSupplier) return;
+    this.api.uploadMedia('supplier', this.selectedSupplier.id, file).subscribe({next: response => { if (this.selectedSupplier) this.selectedSupplier.logoPath = response.path; this.success = 'Logo fournisseur mis a jour.'; }, error: err => this.error = err?.error?.message || 'Envoi du logo impossible.'});
+  }
 
   supplierForm = this.fb.group({
     raisonSociale: ['', Validators.required],

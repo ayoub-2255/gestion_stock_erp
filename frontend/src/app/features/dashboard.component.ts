@@ -15,6 +15,7 @@ import { displayLabel, statusTone } from '../core/display-labels';
       </div>
       <div class="flex flex-wrap gap-2">
         <button class="erp-button-primary" (click)="downloadReport('stock', 'csv')">Exporter stock</button>
+        <button class="erp-button" (click)="downloadReport('stock', 'xlsx')">Excel stock</button>
         <button class="erp-button" (click)="downloadReport('stock', 'pdf')">PDF stock</button>
         <button class="erp-button" (click)="downloadReport('sales', 'csv')">Exporter ventes</button>
         <button class="erp-button" (click)="downloadReport('sales', 'pdf')">PDF ventes</button>
@@ -141,7 +142,7 @@ export class DashboardComponent implements OnInit {
     return new Intl.NumberFormat('fr-MA', { maximumFractionDigits: 0 }).format(Number(value || 0));
   }
 
-  downloadReport(type: 'stock' | 'sales', format: 'csv' | 'pdf') {
+  downloadReport(type: 'stock' | 'sales', format: 'csv' | 'xlsx' | 'pdf') {
     this.api.downloadReport(type, format).subscribe({
       next: blob => this.saveBlob(blob, `rapport-${type}.${format}`),
       error: () => this.error = 'Impossible de telecharger le rapport.'

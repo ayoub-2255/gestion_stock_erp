@@ -14,6 +14,7 @@ import { ApiService } from '../core/api.service';
       </div>
       <div class="flex flex-wrap gap-2">
         <button class="erp-button" (click)="downloadReport('csv')">CSV</button>
+        <button class="erp-button" (click)="downloadReport('xlsx')">Excel</button>
         <button class="erp-button" (click)="downloadReport('pdf')">PDF</button>
         <button class="erp-button" (click)="load()">Actualiser</button>
       </div>
@@ -48,7 +49,7 @@ import { ApiService } from '../core/api.service';
           <span class="erp-badge border-red-200 bg-red-50 text-red-700">{{ alerts.length }}</span>
         </div>
         <div class="grid gap-2 md:grid-cols-2">
-          <div class="rounded-md border border-red-100 bg-red-50 p-3" *ngFor="let a of alerts">
+          <div class="rounded-md border border-red-100 bg-red-50 p-3" *ngFor="let a of criticalAlerts">
             <div class="flex items-center justify-between gap-3">
               <strong class="text-sm text-red-950">{{ a.reference }}</strong>
               <span class="erp-badge border-red-200 bg-white text-red-700">{{ severity(a) }}</span>
@@ -57,6 +58,7 @@ import { ApiService } from '../core/api.service';
             <small class="font-semibold text-red-700">{{ a.stockActuel }} / {{ a.stockMinimum }} disponible</small>
           </div>
           <p class="erp-empty md:col-span-2" *ngIf="!alerts.length">Aucune alerte active.</p>
+          <p class="md:col-span-2 text-sm font-semibold text-slate-500" *ngIf="alerts.length>10">Affichage des 10 alertes les plus critiques sur {{alerts.length}}.</p>
         </div>
       </div>
 
@@ -87,6 +89,7 @@ import { ApiService } from '../core/api.service';
 export class StockComponent implements OnInit {
   movements: any[] = [];
   alerts: any[] = [];
+  get criticalAlerts() { return [...this.alerts].sort((a,b)=>(a.stockActuel-a.stockMinimum)-(b.stockActuel-b.stockMinimum)).slice(0,10); }
   warehouses: any[] = [];
   products: any[] = [];
   error = '';
@@ -112,7 +115,7 @@ export class StockComponent implements OnInit {
     return Number(product.stockActuel || 0) <= Number(product.stockMinimum || 0);
   }
 
-  downloadReport(format: 'csv' | 'pdf') {
+  downloadReport(format: 'csv' | 'xlsx' | 'pdf') {
     this.api.downloadReport('stock', format).subscribe({
       next: blob => this.saveBlob(blob, `rapport-stock.${format}`),
       error: () => this.error = 'Impossible de telecharger le rapport stock.'

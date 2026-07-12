@@ -6,6 +6,7 @@ export interface ApiHealth {
   service?: string;
   timestamp?: string;
 }
+export interface PageResponse<T> { content: T[]; page: number; size: number; totalElements: number; totalPages: number; }
 
 export interface Category {
   id: number;
@@ -125,6 +126,9 @@ export interface Client {
   pays?: string | null;
   ville?: string | null;
   plafondCredit: number;
+  logoPath?: string | null;
+  totalVentes?: number;
+  dernieresCommandes?: Order[];
 }
 
 export interface Supplier {
@@ -138,6 +142,7 @@ export interface Supplier {
   email?: string | null;
   pays?: string | null;
   ville?: string | null;
+  logoPath?: string | null;
 }
 
 export interface UserAccount {
@@ -148,7 +153,11 @@ export interface UserAccount {
   actif: boolean;
   lastLoginAt?: string | null;
   createdAt?: string;
+  mustChangePassword?: boolean;
+  photoPath?: string | null;
 }
+
+export interface Profile { id: number; nom: string; email: string; role: string; photoPath?: string | null; mustChangePassword: boolean; }
 
 export interface DashboardData {
   [key: string]: unknown;
@@ -264,6 +273,7 @@ export class ApiService {
   constructor(private http: HttpClient) {}
 
   health() { return this.http.get<ApiHealth>('/api/v1/system/health'); }
+  pagedList<T>(resource: 'products'|'clients'|'suppliers'|'sales'|'purchases'|'payments'|'users'|'movements'|'warehouses'|'shipments'|'alerts', filters: {page?:number;size?:number;search?:string;sort?:string}={}) { let params=new HttpParams();Object.entries(filters).forEach(([k,v])=>{if(v!==undefined&&v!=='')params=params.set(k,String(v));});return this.http.get<PageResponse<T>>(`/api/v1/pages/${resource}`,{params}); }
   dashboard() { return this.http.get<DashboardData>('/api/v1/dashboard'); }
 
   categories() { return this.http.get<Category[]>('/api/v1/catalog/categories'); }
@@ -304,6 +314,7 @@ export class ApiService {
   updateShipment(id: number, shipment: ShipmentRequest) { return this.http.put<Shipment>(`/api/v1/import-export/shipments/${id}`, shipment); }
 
   clients() { return this.http.get<Client[]>('/api/v1/partners/clients'); }
+  clientDetails(id: number) { return this.http.get<Client>(`/api/v1/partners/clients/${id}`); }
   addClient(client: ClientRequest) { return this.http.post<Client>('/api/v1/partners/clients', client); }
   updateClient(id: number, client: ClientRequest) { return this.http.put<Client>(`/api/v1/partners/clients/${id}`, client); }
   suppliers() { return this.http.get<Supplier[]>('/api/v1/partners/suppliers'); }
@@ -312,14 +323,23 @@ export class ApiService {
   updateSupplier(id: number, supplier: SupplierRequest) { return this.http.put<Supplier>(`/api/v1/partners/suppliers/${id}`, supplier); }
 
   ai(question: string) { return this.http.post<{ answer: string; provider?: string }>('/api/v1/ai/chat', { question }); }
-  auditEvents() { return this.http.get<AuditEvent[]>('/api/v1/audit/events'); }
+  auditEvents(filters: {page?:number;size?:number;search?:string;action?:string;actor?:string;from?:string;to?:string}={}) { let params=new HttpParams();Object.entries(filters).forEach(([k,v])=>{if(v!==undefined&&v!=='')params=params.set(k,String(v));});return this.http.get<PageResponse<AuditEvent>>('/api/v1/audit/events',{params}); }
   adminUsers() { return this.http.get<UserAccount[]>('/api/v1/admin/users'); }
   updateUser(id: number, payload: { role: UserAccount['role']; actif: boolean }) { return this.http.patch<UserAccount>(`/api/v1/admin/users/${id}`, payload); }
+  updateUsers(updates: Array<{ id: number; role: UserAccount['role']; actif: boolean }>) { return this.http.patch<UserAccount[]>('/api/v1/admin/users/bulk', updates); }
+  createUser(payload: { nom: string; email: string; password: string; role: UserAccount['role']; actif: boolean }) { return this.http.post<UserAccount>('/api/v1/admin/users', payload); }
+  resetUserPassword(id: number) { return this.http.post<{ temporaryPassword: string; message: string }>(`/api/v1/admin/users/${id}/reset-password`, {}); }
   activeUsers() { return this.http.get<UserAccount[]>('/api/v1/users/active'); }
 
-  downloadReport(type: 'stock' | 'sales' | 'purchases' | 'payments', format: 'csv' | 'pdf') {
+  profile() { return this.http.get<Profile>('/api/v1/profile'); }
+  updateProfile(nom: string) { return this.http.put<Profile>('/api/v1/profile', { nom }); }
+  changePassword(currentPassword: string, newPassword: string) { return this.http.post<{ message: string }>('/api/v1/profile/password', { currentPassword, newPassword }); }
+  uploadMedia(entity: 'profile' | 'client' | 'supplier', id: number, file: File) { const body = new FormData(); body.append('file', file); return this.http.post<{ path: string; url: string }>(`/api/v1/media/${entity}/${id}`, body); }
+
+  downloadReport(type: 'stock' | 'sales' | 'purchases' | 'payments', format: 'csv' | 'xlsx' | 'pdf') {
     return this.http.get(`/api/v1/reports/${type}.${format}`, {
       responseType: 'blob'
     });
   }
+  downloadDocument(kind: 'sale' | 'purchase' | 'client' | 'supplier', id: number) { return this.http.get(`/api/v1/reports/documents/${kind}/${id}.pdf`, { responseType: 'blob' }); }
 }

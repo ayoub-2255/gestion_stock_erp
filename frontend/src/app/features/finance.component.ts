@@ -1,12 +1,12 @@
 import { Component, OnInit } from '@angular/core';
 import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService, Client, Order, Payment, Supplier } from '../core/api.service';
 import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } from '../core/display-labels';
 
 @Component({
   standalone: true,
-  imports: [DecimalPipe, NgClass, NgFor, NgIf, ReactiveFormsModule],
+  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule],
   template: `
     <div class="erp-section-head">
       <div>
@@ -23,7 +23,7 @@ import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } fr
     </div>
 
     <section class="grid gap-4">
-      <div class="erp-panel" *ngIf="formOpen">
+      <div class="erp-panel fixed inset-x-4 top-8 z-50 max-h-[90vh] overflow-auto shadow-2xl md:inset-x-[15vw]" *ngIf="formOpen" role="dialog" aria-modal="true">
         <div class="mb-4 flex items-start justify-between gap-3">
           <div>
             <h3 class="text-lg font-black text-slate-950">Nouveau paiement</h3>
@@ -68,11 +68,11 @@ import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } fr
           </div>
           <button class="erp-button" (click)="load()">Actualiser</button>
         </div>
-        <div class="erp-table-wrap">
+        <input class="erp-input mb-4 mt-0 max-w-md" [(ngModel)]="search" (ngModelChange)="page=0" placeholder="Rechercher reference, partenaire ou statut..."><div class="erp-table-wrap">
           <table class="erp-table">
             <thead><tr><th>Reference</th><th>Type</th><th>Partenaire</th><th>Commande</th><th>Montant</th><th>Statut</th></tr></thead>
             <tbody>
-              <tr *ngFor="let p of payments">
+            <tr *ngFor="let p of displayedPayments">
                 <td class="font-black text-slate-950">{{ p.reference }}</td>
                 <td>{{ displayLabel(p.type) }}</td>
                 <td>{{ p.partnerName || '-' }}</td>
@@ -83,6 +83,7 @@ import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } fr
             </tbody>
           </table>
         </div>
+        <div class="mt-4 flex justify-end gap-2"><button class="erp-button" [disabled]="page===0" (click)="page=page-1">Precedent</button><span class="px-3 py-2">{{page+1}} / {{paymentPages}}</span><button class="erp-button" [disabled]="page+1>=paymentPages" (click)="page=page+1">Suivant</button></div>
         <p class="erp-empty mt-4" *ngIf="!payments.length">Aucun paiement enregistre.</p>
       </div>
     </section>
@@ -99,6 +100,11 @@ export class FinanceComponent implements OnInit {
   sales: Order[] = [];
   purchases: Order[] = [];
   formOpen = false;
+  search = '';
+  page = 0;
+  get filteredPayments() { const q=this.search.toLowerCase(); return this.payments.filter(p=>[p.reference,p.partnerName,p.statut,p.type].some(v=>String(v||'').toLowerCase().includes(q))); }
+  get displayedPayments() { return this.filteredPayments.slice(this.page*20,this.page*20+20); }
+  get paymentPages() { return Math.max(1,Math.ceil(this.filteredPayments.length/20)); }
   success = '';
   error = '';
 

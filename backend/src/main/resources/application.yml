@@ -14,6 +14,8 @@ spring:
       mode: always
 
 app:
+  media-directory: ${MEDIA_DIRECTORY:./data/media}
+  media-max-bytes: ${MEDIA_MAX_BYTES:2097152}
   jwt-secret: ${JWT_SECRET:change-me-in-production}
   token-ttl-seconds: ${TOKEN_TTL_SECONDS:86400}
   groq-api-key: ${GROQ_API_KEY:}

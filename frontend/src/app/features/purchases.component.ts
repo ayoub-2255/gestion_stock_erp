@@ -17,6 +17,7 @@ import { AuthService } from '../core/auth.service';
       </div>
       <div class="flex flex-wrap gap-2">
         <button class="erp-button" (click)="downloadReport('csv')">CSV</button>
+        <button class="erp-button" (click)="downloadReport('xlsx')">Excel</button>
         <button class="erp-button" (click)="downloadReport('pdf')">PDF</button>
         <button class="erp-button-primary" (click)="formOpen = true" *ngIf="!formOpen && canWrite">Nouvel achat</button>
       </div>
@@ -28,7 +29,7 @@ import { AuthService } from '../core/auth.service';
     </div>
 
     <section class="grid gap-4">
-      <div class="erp-panel" *ngIf="formOpen && canWrite">
+      <div class="erp-panel fixed inset-x-4 top-8 z-50 max-h-[90vh] overflow-auto shadow-2xl md:inset-x-[10vw]" *ngIf="formOpen && canWrite" role="dialog" aria-modal="true">
         <div class="mb-4 flex items-start justify-between gap-3">
           <div>
             <h3 class="text-lg font-black text-slate-950">Nouvel achat</h3>
@@ -99,7 +100,7 @@ import { AuthService } from '../core/auth.service';
         </div>
         <div class="erp-table-wrap">
           <table class="erp-table">
-            <thead><tr><th>Numero</th><th>Fournisseur</th><th>Statut</th><th>Total</th><th>Stock</th><th>Lignes</th><th>Date</th></tr></thead>
+            <thead><tr><th>Numero</th><th>Fournisseur</th><th>Statut</th><th>Total</th><th>Stock</th><th>Lignes</th><th>Date</th><th>Document</th></tr></thead>
             <tbody>
               <tr *ngFor="let row of purchases">
                 <td class="font-black text-slate-950">{{ row.numero }}</td>
@@ -112,6 +113,7 @@ import { AuthService } from '../core/auth.service';
                   <span *ngIf="!row.lignes?.length">-</span>
                 </td>
                 <td>{{ row.date }}</td>
+                <td><button class="erp-button" (click)="downloadDocument(row)">Bon PDF</button></td>
               </tr>
             </tbody>
           </table>
@@ -244,12 +246,16 @@ export class PurchasesComponent implements OnInit {
     this.error = '';
   }
 
-  downloadReport(format: 'csv' | 'pdf') {
+  downloadReport(format: 'csv' | 'xlsx' | 'pdf') {
     this.clearMessages();
     this.api.downloadReport('purchases', format).subscribe({
       next: blob => this.saveBlob(blob, `rapport-purchases.${format}`),
       error: () => this.error = 'Impossible de telecharger le rapport achats.'
     });
+  }
+
+  downloadDocument(row: Order) {
+    this.api.downloadDocument('purchase', row.id).subscribe({ next: blob => this.saveBlob(blob, `achat-${row.numero}.pdf`), error: () => this.error = 'Impossible de generer le bon de commande.' });
   }
 
   private saveBlob(blob: Blob, filename: string) {

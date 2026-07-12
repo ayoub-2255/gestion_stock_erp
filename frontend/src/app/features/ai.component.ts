@@ -44,11 +44,11 @@ import { ApiService } from '../core/api.service';
 
     <section class="erp-panel mt-4">
       <h3 class="mb-4 text-lg font-black text-slate-950">Historique de session</h3>
-      <div class="grid gap-3" *ngIf="history.length; else emptyHistory">
-        <article class="rounded-md border border-slate-200 bg-slate-50 p-4" *ngFor="let item of history">
-          <p class="text-sm font-black text-slate-950">{{ item.question }}</p>
+      <div class="grid max-h-[32rem] gap-3 overflow-y-auto pr-2" *ngIf="history.length; else emptyHistory">
+        <details class="rounded-md border border-slate-200 bg-slate-50 p-4" *ngFor="let item of history" open>
+          <summary class="cursor-pointer text-sm font-black text-slate-950">{{ item.question }}</summary>
           <p class="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">{{ item.answer }}</p>
-        </article>
+        </details>
       </div>
       <ng-template #emptyHistory>
         <p class="erp-empty">Aucune analyse encore lancee.</p>

@@ -25,6 +25,11 @@ public class PartnersController {
         return data.addClient(client);
     }
 
+    @GetMapping("/clients/{id}")
+    public Map<String, Object> clientDetails(@PathVariable long id) {
+        return data.clientDetails(id);
+    }
+
     @PutMapping("/clients/{id}")
     public Map<String, Object> updateClient(@PathVariable long id, @RequestBody PersistentErpService.ClientRequest client) {
         return data.updateClient(id, client);

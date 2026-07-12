@@ -51,14 +51,14 @@ import { ApiService } from './core/api.service';
               <div class="erp-badge" [class.border-emerald-200]="backendStatus === 'UP'" [class.bg-emerald-50]="backendStatus === 'UP'" [class.text-emerald-700]="backendStatus === 'UP'" [class.border-red-200]="backendStatus !== 'UP'" [class.bg-red-50]="backendStatus !== 'UP'" [class.text-red-700]="backendStatus !== 'UP'">
                 API {{ backendStatus }}
               </div>
-              <div class="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2">
+              <a routerLink="/profil" class="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2">
                 <div class="grid h-9 w-9 place-items-center rounded-md bg-slate-900 text-sm font-black text-white">{{ initials(displayUser.nom) }}</div>
                 <div class="min-w-0 leading-tight">
                   <strong class="block truncate text-sm">{{ displayUser.nom }}</strong>
                   <small class="block truncate text-xs text-slate-500">{{ displayUser.email }}</small>
                   <small class="block truncate text-xs font-bold text-slate-700">{{ roleLabel(displayUser.roles) }}</small>
                 </div>
-              </div>
+              </a>
               <button class="erp-button-danger" (click)="auth.logout()">Deconnexion</button>
             </div>
           </header>
@@ -82,10 +82,12 @@ export class AppComponent {
     roles: ['ADMINISTRATEUR']
   };
   private titles: Record<string, string> = {
-    '/': 'Tableau de bord',
+    '/dashboard': 'Tableau de bord',
     '/produits': 'Produits',
     '/categories': 'Categories',
     '/fournisseurs': 'Fournisseurs',
+    '/clients': 'Clients',
+    '/profil': 'Mon profil',
     '/stock': 'Vue stock',
     '/mouvements': 'Mouvements',
     '/depots': 'Depots',
@@ -102,7 +104,7 @@ export class AppComponent {
     {
       label: 'Pilotage',
       items: [
-        { path: '/', label: 'Tableau de bord', code: 'KPI', exact: true, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
+        { path: '/dashboard', label: 'Tableau de bord', code: 'KPI', exact: true, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
         { path: '/ia', label: 'Assistant IA', code: 'AI', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
         { path: '/audit', label: 'Audit', code: 'ADM', exact: false, roles: ['ADMINISTRATEUR'] },
         { path: '/utilisateurs', label: 'Utilisateurs', code: 'USR', exact: false, roles: ['ADMINISTRATEUR'] }
@@ -113,7 +115,8 @@ export class AppComponent {
       items: [
         { path: '/produits', label: 'Produits', code: 'PRD', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
         { path: '/categories', label: 'Categories', code: 'CAT', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
-        { path: '/fournisseurs', label: 'Fournisseurs', code: 'FRS', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] }
+        { path: '/fournisseurs', label: 'Fournisseurs', code: 'FRS', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
+        { path: '/clients', label: 'Clients', code: 'CLT', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL'] }
       ]
     },
     {

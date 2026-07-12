@@ -59,12 +59,15 @@ docs/      Architecture, UML, modele relationnel et guide
 
 ## Fonctionnalites principales
 
-- Tableau de bord: KPI stock/ventes/achats/finance, alertes sous seuil, activite recente et exports CSV.
+- Tableau de bord: KPI stock/ventes/achats/finance, alertes sous seuil, activite recente et exports CSV, Excel et PDF.
 - Catalogue: recherche, filtres, categories, referentiels, creation, modification et suppression controlee de produits.
 - Stock: depots, mouvements entree/sortie/ajustement, alertes rupture et actualisation automatique du stock.
-- Operations: ventes, achats, paiements, clients, fournisseurs et dossiers import/export.
+- Partenaires: pages clients et fournisseurs, fiches historiques, logos et documents PDF.
+- Operations: ventes, achats, paiements lies, documents individuels et dossiers import/export.
 - Assistant IA: suggestions de questions, historique de session et fallback local si Groq n'est pas configure.
-- Authentification: connexion, creation de compte, reinitialisation de mot de passe, utilisateurs et evenements stockes en PostgreSQL.
+- Authentification: landing page, profil, creation publique ou administrative, mot de passe temporaire et journal d audit filtre.
+
+Les fichiers media sont stockes par defaut dans `backend/data/media`. Le chemin peut etre remplace avec `MEDIA_DIRECTORY` et la taille maximale avec `MEDIA_MAX_BYTES`.
 
 ## Notes
 

@@ -27,7 +27,7 @@ import { debounceTime } from 'rxjs';
     </div>
 
     <section class="grid gap-4">
-      <div class="erp-panel" *ngIf="formOpen">
+      <div class="erp-panel fixed inset-x-4 top-8 z-50 max-h-[90vh] overflow-auto shadow-2xl md:inset-x-[12vw]" *ngIf="formOpen" role="dialog" aria-modal="true">
         <div class="mb-4 flex items-start justify-between gap-3">
           <div>
             <h3 class="text-lg font-black text-slate-950">{{ editingId ? 'Modifier le produit' : 'Nouveau produit' }}</h3>
