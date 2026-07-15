@@ -3,10 +3,13 @@ import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
 import { FormArray, FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService, Client, Order, Product } from '../core/api.service';
 import { displayLabel, saleStatusOptions, statusTone } from '../core/display-labels';
+import { ErpModalComponent } from '../shared/erp-modal.component';
+import { ErpPaginationComponent } from '../shared/erp-pagination.component';
+import { ReportExportDialogComponent } from '../shared/report-export-dialog.component';
 
 @Component({
   standalone: true,
-  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule],
+  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule, ErpModalComponent, ErpPaginationComponent, ReportExportDialogComponent],
   template: `
     <div class="erp-section-head">
       <div>
@@ -15,9 +18,7 @@ import { displayLabel, saleStatusOptions, statusTone } from '../core/display-lab
         <p class="erp-subtitle">Creez des ventes avec lignes produit; le stock sort automatiquement au statut facturee ou livree.</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button class="erp-button" (click)="downloadReport('csv')">CSV</button>
-        <button class="erp-button" (click)="downloadReport('xlsx')">Excel</button>
-        <button class="erp-button" (click)="downloadReport('pdf')">PDF</button>
+        <button class="erp-button" (click)="exportOpen=true">Exporter</button>
         <button class="erp-button-primary" (click)="openForm()" *ngIf="!formOpen">Nouvelle vente</button>
       </div>
     </div>
@@ -28,14 +29,8 @@ import { displayLabel, saleStatusOptions, statusTone } from '../core/display-lab
     </div>
 
     <section class="grid gap-4">
-      <div class="erp-panel fixed inset-x-4 top-8 z-50 max-h-[90vh] overflow-auto shadow-2xl md:inset-x-[10vw]" *ngIf="formOpen" role="dialog" aria-modal="true">
-        <div class="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h3 class="text-lg font-black text-slate-950">Nouvelle vente</h3>
-            <p class="mt-1 text-sm text-slate-500">Ajoutez une ou plusieurs lignes; le total est calcule automatiquement.</p>
-          </div>
-          <button class="erp-button" (click)="closeForm()">Fermer</button>
-        </div>
+      <app-erp-modal *ngIf="formOpen" title="Nouvelle vente" kicker="Opérations" subtitle="Ajoutez une ou plusieurs lignes; le total est calculé automatiquement." size="xl" (closeRequested)="closeForm()">
+        <div class="erp-alert-danger mb-4" *ngIf="error">{{error}}</div>
         <form class="grid gap-4" [formGroup]="saleForm" (ngSubmit)="addSale()">
           <div class="grid gap-3 md:grid-cols-4">
             <label><span class="erp-label">Numero vente</span><input class="erp-input" placeholder="Ex: VTE-2026-001" formControlName="numero"></label>
@@ -81,7 +76,7 @@ import { displayLabel, saleStatusOptions, statusTone } from '../core/display-lab
           </div>
           <button class="erp-button-primary" [disabled]="saleForm.invalid || saving">Enregistrer vente</button>
         </form>
-      </div>
+      </app-erp-modal>
 
       <div class="erp-panel">
         <div class="mb-4 flex items-center justify-between gap-3">
@@ -113,9 +108,10 @@ import { displayLabel, saleStatusOptions, statusTone } from '../core/display-lab
           </table>
         </div>
         <p class="erp-empty mt-4" *ngIf="!sales.length">Aucune vente enregistree.</p>
-        <div class="mt-4 flex justify-end gap-2"><button class="erp-button" [disabled]="page===0" (click)="page=page-1">Precedent</button><span class="px-3 py-2">{{page+1}} / {{salePages}}</span><button class="erp-button" [disabled]="page+1>=salePages" (click)="page=page+1">Suivant</button></div>
+        <app-erp-pagination [page]="page" [pageSize]="pageSize" [totalPages]="salePages" [totalElements]="filteredSales.length" label="vente(s)" (pageChange)="page=$event" (pageSizeChange)="pageSize=$event;page=0"></app-erp-pagination>
       </div>
     </section>
+    <app-report-export-dialog *ngIf="exportOpen" type="sales" [partners]="clientNames" partnerLabel="Client" [statuses]="saleStatusOptions" (closed)="exportOpen=false"></app-report-export-dialog>
   `
 })
 export class SalesComponent implements OnInit {
@@ -126,11 +122,14 @@ export class SalesComponent implements OnInit {
   products: Product[] = [];
   clients: Client[] = [];
   formOpen = false;
+  exportOpen = false;
   search = '';
   page = 0;
+  pageSize = 20;
   get filteredSales() { const q=this.search.toLowerCase(); return this.sales.filter(s=>[s.numero,s.client,s.statut].some(v=>String(v||'').toLowerCase().includes(q))); }
-  get displayedSales() { return this.filteredSales.slice(this.page*20,this.page*20+20); }
-  get salePages() { return Math.max(1,Math.ceil(this.filteredSales.length/20)); }
+  get displayedSales() { return this.filteredSales.slice(this.page*this.pageSize,this.page*this.pageSize+this.pageSize); }
+  get salePages() { return Math.max(1,Math.ceil(this.filteredSales.length/this.pageSize)); }
+  get clientNames() { return this.clients.map(c => c.nomSociete); }
   saving = false;
   success = '';
   error = '';
@@ -203,6 +202,7 @@ export class SalesComponent implements OnInit {
         this.sales = [sale, ...this.sales];
         this.success = 'Vente ajoutee.';
         this.saving = false;
+        this.saleForm.markAsPristine();
         this.closeForm();
         this.load();
       },
@@ -214,6 +214,7 @@ export class SalesComponent implements OnInit {
   }
 
   closeForm() {
+    if (this.saleForm.dirty && !confirm('Abandonner les modifications ?')) return;
     this.formOpen = false;
     this.saleForm.reset({ numero: '', client: this.clients[0]?.nomSociete ?? '', statut: 'EN_PREPARATION', date: this.today() });
     this.lignes.clear();
@@ -238,14 +239,6 @@ export class SalesComponent implements OnInit {
   private clearMessages() {
     this.success = '';
     this.error = '';
-  }
-
-  downloadReport(format: 'csv' | 'xlsx' | 'pdf') {
-    this.clearMessages();
-    this.api.downloadReport('sales', format).subscribe({
-      next: blob => this.saveBlob(blob, `rapport-sales.${format}`),
-      error: () => this.error = 'Impossible de telecharger le rapport ventes.'
-    });
   }
 
   downloadDocument(row: Order) {

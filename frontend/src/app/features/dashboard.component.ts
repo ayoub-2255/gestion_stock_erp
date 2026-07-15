@@ -1,11 +1,14 @@
 import { Component, OnInit } from '@angular/core';
 import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
-import { ApiService } from '../core/api.service';
+import { ApiService, Category, Client, ReportType } from '../core/api.service';
 import { displayLabel, statusTone } from '../core/display-labels';
+import { saleStatusOptions } from '../core/display-labels';
+import { ReportExportDialogComponent } from '../shared/report-export-dialog.component';
+import { AuthService } from '../core/auth.service';
 
 @Component({
   standalone: true,
-  imports: [DecimalPipe, NgClass, NgFor, NgIf],
+  imports: [DecimalPipe, NgClass, NgFor, NgIf, ReportExportDialogComponent],
   template: `
     <div class="erp-section-head">
       <div>
@@ -14,11 +17,8 @@ import { displayLabel, statusTone } from '../core/display-labels';
         <p class="erp-subtitle">Indicateurs consolidés avec alertes opérationnelles.</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button class="erp-button-primary" (click)="downloadReport('stock', 'csv')">Exporter stock</button>
-        <button class="erp-button" (click)="downloadReport('stock', 'xlsx')">Excel stock</button>
-        <button class="erp-button" (click)="downloadReport('stock', 'pdf')">PDF stock</button>
-        <button class="erp-button" (click)="downloadReport('sales', 'csv')">Exporter ventes</button>
-        <button class="erp-button" (click)="downloadReport('sales', 'pdf')">PDF ventes</button>
+        <button class="erp-button-primary" (click)="exportType='stock'" *ngIf="canExportStock">Exporter le stock</button>
+        <button class="erp-button" (click)="exportType='sales'" *ngIf="canExportSales">Exporter les ventes</button>
       </div>
     </div>
 
@@ -95,6 +95,8 @@ import { displayLabel, statusTone } from '../core/display-labels';
     <ng-template #loadingState>
       <section class="erp-empty">Chargement du tableau de bord...</section>
     </ng-template>
+    <app-report-export-dialog *ngIf="exportType==='stock'" type="stock" [categories]="categories" (closed)="exportType=null"></app-report-export-dialog>
+    <app-report-export-dialog *ngIf="exportType==='sales'" type="sales" [partners]="clientNames" partnerLabel="Client" [statuses]="saleStatuses" (closed)="exportType=null"></app-report-export-dialog>
   `
 })
 export class DashboardComponent implements OnInit {
@@ -102,15 +104,24 @@ export class DashboardComponent implements OnInit {
   error = '';
   displayLabel = displayLabel;
   statusTone = statusTone;
+  saleStatuses = saleStatusOptions;
+  categories:Category[]=[];
+  clients:Client[]=[];
+  exportType:ReportType|null=null;
 
-  constructor(private api: ApiService) {}
+  constructor(private api: ApiService,private auth:AuthService) {}
+  get canExportStock(){return this.auth.hasRole('ADMINISTRATEUR','RESPONSABLE_STOCK');}
+  get canExportSales(){return this.auth.hasRole('ADMINISTRATEUR','COMMERCIAL');}
 
   ngOnInit() {
+    this.api.categories().subscribe(c=>this.categories=c);
+    if(this.canExportSales)this.api.clients().subscribe(c=>this.clients=c);
     this.api.dashboard().subscribe({
       next: data => this.data = data,
       error: () => this.error = 'Impossible de charger les indicateurs.'
     });
   }
+  get clientNames(){return this.clients.map(c=>c.nomSociete);}
 
   get metrics() {
     if (!this.data) return [];
@@ -142,19 +153,4 @@ export class DashboardComponent implements OnInit {
     return new Intl.NumberFormat('fr-MA', { maximumFractionDigits: 0 }).format(Number(value || 0));
   }
 
-  downloadReport(type: 'stock' | 'sales', format: 'csv' | 'xlsx' | 'pdf') {
-    this.api.downloadReport(type, format).subscribe({
-      next: blob => this.saveBlob(blob, `rapport-${type}.${format}`),
-      error: () => this.error = 'Impossible de telecharger le rapport.'
-    });
-  }
-
-  private saveBlob(blob: Blob, filename: string) {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
 }

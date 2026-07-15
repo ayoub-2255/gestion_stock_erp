@@ -24,11 +24,11 @@ public class AdminUsersController {
     @GetMapping
     public List<Map<String,Object>> users() { return jdbc.queryForList("SELECT id,nom,email,role,actif,must_change_password AS \"mustChangePassword\",photo_path AS \"photoPath\",last_login_at AS \"lastLoginAt\",created_at AS \"createdAt\" FROM app_users ORDER BY created_at DESC,id DESC"); }
 
-    @PostMapping
+    @PostMapping @Transactional
     public Map<String,Object> create(@Valid @RequestBody CreateUserRequest r) {
-        var role=validRole(r.role());
-        if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM app_users WHERE lower(email)=lower(?))",Boolean.class,r.email()))) throw new IllegalArgumentException("Un compte existe deja avec cet email");
-        var row=jdbc.queryForMap("INSERT INTO app_users(nom,email,password_hash,role,actif,must_change_password) VALUES (?,?,?,?,?,TRUE) RETURNING id,nom,email,role,actif,must_change_password AS \"mustChangePassword\"",r.nom().trim(),r.email().trim().toLowerCase(),encoder.encode(r.password()),role,r.actif());
+        var role=validRole(r.role()); var email=r.email().trim().toLowerCase(Locale.ROOT);
+        if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM app_users WHERE lower(email)=lower(?))",Boolean.class,email))) throw new IllegalArgumentException("Un compte existe deja avec cet email");
+        var row=jdbc.queryForMap("INSERT INTO app_users(nom,email,password_hash,role,actif,must_change_password) VALUES (?,?,?,?,?,TRUE) RETURNING id,nom,email,role,actif,must_change_password AS \"mustChangePassword\"",r.nom().trim(),email,encoder.encode(r.password()),role,r.actif());
         data.audit("CREATE","app_users",row.get("id")); return row;
     }
 

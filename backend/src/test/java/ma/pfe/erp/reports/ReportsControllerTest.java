@@ -30,4 +30,18 @@ class ReportsControllerTest {
     @Test void stockPdfScalesFromDemoToLargeCatalogues() throws Exception {for(var size:List.of(8,50,120)){var bytes=controller(size).pdf("stock").getBody();try(var pdf=Loader.loadPDF(bytes)){assertTrue(pdf.getNumberOfPages()>=1);var text=new PDFTextStripper().getText(pdf);assertTrue(text.contains(size+" ligne(s)"));assertTrue(text.contains("designation volontairement"));assertTrue(text.contains("PRODUITS SOUS SEUIL"));}}}
     @Test void xlsxIsReadableAndStyled() throws Exception {var bytes=controller().xlsx("stock").getBody();assertNotNull(bytes);try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(bytes))){var sheet=workbook.getSheetAt(0);assertEquals("Reference",sheet.getRow(0).getCell(0).getStringCellValue());assertEquals(81,sheet.getPhysicalNumberOfRows());assertTrue(sheet.getPaneInformation().isFreezePane());}}
     @Test void csvStartsWithUtf8BomAndUsesSemicolons(){var bytes=controller().csv("stock").getBody();assertNotNull(bytes);assertEquals((byte)0xEF,bytes[0]);assertTrue(new String(bytes,java.nio.charset.StandardCharsets.UTF_8).contains("Reference;Designation"));}
+
+    @Test void personalizedPdfUsesTitleAndFilename() throws Exception {
+        var jdbc=mock(JdbcTemplate.class);when(jdbc.queryForList(anyString(),any(Object[].class))).thenReturn(List.of());
+        var response=new ReportsController(jdbc).pdfEndpoint("sales","2026-07-01","2026-07-31","Bati Nord",null,"FACTUREE",null,false,"Ventes Bati Nord - Juillet 2026");
+        assertTrue(response.getHeaders().getFirst("Content-Disposition").contains("ventes-bati-nord-juillet-2026.pdf"));
+        try(var pdf=Loader.loadPDF(response.getBody())){assertTrue(new PDFTextStripper().getText(pdf).contains("Ventes Bati Nord - Juillet 2026"));}
+        verify(jdbc).queryForList(contains("so.order_date>=?"),any(Object[].class));
+    }
+
+    @Test void invertedPeriodIsRejectedBeforeQueryingDatabase() {
+        var jdbc=mock(JdbcTemplate.class);var controller=new ReportsController(jdbc);
+        var error=assertThrows(IllegalArgumentException.class,()->controller.xlsxEndpoint("payments","2026-08-01","2026-07-01",null,null,null,null,false,"Paiements"));
+        assertTrue(error.getMessage().contains("date de debut"));verifyNoInteractions(jdbc);
+    }
 }

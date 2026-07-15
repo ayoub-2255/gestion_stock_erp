@@ -3,10 +3,13 @@ import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService, Client, Order, Payment, Supplier } from '../core/api.service';
 import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } from '../core/display-labels';
+import { ErpModalComponent } from '../shared/erp-modal.component';
+import { ErpPaginationComponent } from '../shared/erp-pagination.component';
+import { ReportExportDialogComponent } from '../shared/report-export-dialog.component';
 
 @Component({
   standalone: true,
-  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule],
+  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule, ErpModalComponent, ErpPaginationComponent, ReportExportDialogComponent],
   template: `
     <div class="erp-section-head">
       <div>
@@ -14,7 +17,7 @@ import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } fr
         <h2 class="erp-title">Finance</h2>
         <p class="erp-subtitle">Consultez les paiements et ajoutez une operation financiere au besoin.</p>
       </div>
-      <button class="erp-button-primary" (click)="formOpen = true" *ngIf="!formOpen">Nouveau paiement</button>
+      <div class="flex gap-2"><button class="erp-button" (click)="exportOpen=true">Exporter</button><button class="erp-button-primary" (click)="formOpen = true" *ngIf="!formOpen">Nouveau paiement</button></div>
     </div>
 
     <div class="mb-4 grid gap-3">
@@ -23,14 +26,7 @@ import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } fr
     </div>
 
     <section class="grid gap-4">
-      <div class="erp-panel fixed inset-x-4 top-8 z-50 max-h-[90vh] overflow-auto shadow-2xl md:inset-x-[15vw]" *ngIf="formOpen" role="dialog" aria-modal="true">
-        <div class="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h3 class="text-lg font-black text-slate-950">Nouveau paiement</h3>
-            <p class="mt-1 text-sm text-slate-500">Enregistrez un encaissement ou un decaissement.</p>
-          </div>
-          <button class="erp-button" (click)="closeForm()">Fermer</button>
-        </div>
+      <app-erp-modal *ngIf="formOpen" title="Nouveau paiement" kicker="Finance" subtitle="Enregistrez un encaissement ou un décaissement." size="lg" (closeRequested)="closeForm()">
         <form class="grid gap-3 md:grid-cols-2 xl:grid-cols-4" [formGroup]="paymentForm" (ngSubmit)="addPayment()">
           <label><span class="erp-label">Reference</span><input class="erp-input" placeholder="Auto si vide" formControlName="reference"></label>
           <label><span class="erp-label">Type</span>
@@ -56,9 +52,10 @@ import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } fr
               <option *ngFor="let option of paymentStatusOptions" [value]="option.value">{{ option.label }}</option>
             </select>
           </label>
+          <label><span class="erp-label">Date</span><input class="erp-input" type="date" formControlName="date"></label>
           <button class="erp-button-primary md:col-span-2 xl:col-span-4" [disabled]="paymentForm.invalid">Ajouter paiement</button>
         </form>
-      </div>
+      </app-erp-modal>
 
       <div class="erp-panel">
         <div class="mb-4 flex items-center justify-between gap-3">
@@ -70,23 +67,25 @@ import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } fr
         </div>
         <input class="erp-input mb-4 mt-0 max-w-md" [(ngModel)]="search" (ngModelChange)="page=0" placeholder="Rechercher reference, partenaire ou statut..."><div class="erp-table-wrap">
           <table class="erp-table">
-            <thead><tr><th>Reference</th><th>Type</th><th>Partenaire</th><th>Commande</th><th>Montant</th><th>Statut</th></tr></thead>
+            <thead><tr><th>Reference</th><th>Type</th><th>Partenaire</th><th>Commande</th><th>Date</th><th>Montant</th><th>Statut</th></tr></thead>
             <tbody>
             <tr *ngFor="let p of displayedPayments">
                 <td class="font-black text-slate-950">{{ p.reference }}</td>
                 <td>{{ displayLabel(p.type) }}</td>
                 <td>{{ p.partnerName || '-' }}</td>
                 <td>{{ p.orderType || '-' }} {{ p.orderId || '' }}</td>
+                <td>{{p.date||'-'}}</td>
                 <td>{{ p.montant | number:'1.0-0' }} MAD</td>
                 <td><span class="erp-badge" [ngClass]="statusTone(p.statut)">{{ displayLabel(p.statut) }}</span></td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div class="mt-4 flex justify-end gap-2"><button class="erp-button" [disabled]="page===0" (click)="page=page-1">Precedent</button><span class="px-3 py-2">{{page+1}} / {{paymentPages}}</span><button class="erp-button" [disabled]="page+1>=paymentPages" (click)="page=page+1">Suivant</button></div>
+        <app-erp-pagination [page]="page" [pageSize]="pageSize" [totalPages]="paymentPages" [totalElements]="filteredPayments.length" label="paiement(s)" (pageChange)="page=$event" (pageSizeChange)="pageSize=$event;page=0"></app-erp-pagination>
         <p class="erp-empty mt-4" *ngIf="!payments.length">Aucun paiement enregistre.</p>
       </div>
     </section>
+    <app-report-export-dialog *ngIf="exportOpen" type="payments" [partners]="allPartnerNames" [statuses]="paymentStatusOptions" (closed)="exportOpen=false"></app-report-export-dialog>
   `
 })
 export class FinanceComponent implements OnInit {
@@ -100,11 +99,14 @@ export class FinanceComponent implements OnInit {
   sales: Order[] = [];
   purchases: Order[] = [];
   formOpen = false;
+  exportOpen = false;
   search = '';
   page = 0;
+  pageSize = 20;
   get filteredPayments() { const q=this.search.toLowerCase(); return this.payments.filter(p=>[p.reference,p.partnerName,p.statut,p.type].some(v=>String(v||'').toLowerCase().includes(q))); }
-  get displayedPayments() { return this.filteredPayments.slice(this.page*20,this.page*20+20); }
-  get paymentPages() { return Math.max(1,Math.ceil(this.filteredPayments.length/20)); }
+  get displayedPayments() { return this.filteredPayments.slice(this.page*this.pageSize,this.page*this.pageSize+this.pageSize); }
+  get paymentPages() { return Math.max(1,Math.ceil(this.filteredPayments.length/this.pageSize)); }
+  get allPartnerNames() { return [...new Set([...this.clients.map(c=>c.nomSociete),...this.suppliers.map(s=>s.raisonSociale)])]; }
   success = '';
   error = '';
 
@@ -116,7 +118,8 @@ export class FinanceComponent implements OnInit {
     orderType: ['SALE'],
     orderId: [null as number | null],
     montant: [0, [Validators.required, Validators.min(1)]],
-    statut: ['EN_ATTENTE']
+    statut: ['EN_ATTENTE'],
+    date: [this.today()]
   });
 
   constructor(private api: ApiService, private fb: FormBuilder) {}
@@ -147,6 +150,7 @@ export class FinanceComponent implements OnInit {
       next: payment => {
         this.payments = [payment, ...this.payments];
         this.success = 'Paiement ajoute.';
+        this.paymentForm.markAsPristine();
         this.closeForm();
       },
       error: err => this.error = err?.error?.message || 'Impossible d ajouter le paiement.'
@@ -154,8 +158,9 @@ export class FinanceComponent implements OnInit {
   }
 
   closeForm() {
+    if (this.paymentForm.dirty && !confirm('Abandonner les modifications ?')) return;
     this.formOpen = false;
-    this.paymentForm.reset({ reference: '', type: 'ENCAISSEMENT', partnerType: 'CLIENT', partnerName: this.clients[0]?.nomSociete ?? '', orderType: 'SALE', orderId: null, montant: 0, statut: 'EN_ATTENTE' });
+    this.paymentForm.reset({ reference: '', type: 'ENCAISSEMENT', partnerType: 'CLIENT', partnerName: this.clients[0]?.nomSociete ?? '', orderType: 'SALE', orderId: null, montant: 0, statut: 'EN_ATTENTE', date:this.today() });
   }
 
   private clearMessages() {
@@ -182,4 +187,5 @@ export class FinanceComponent implements OnInit {
   orders() {
     return this.paymentForm.value.type === 'ENCAISSEMENT' ? this.sales : this.purchases;
   }
+  private today(){return new Date().toISOString().slice(0,10);}
 }

@@ -46,4 +46,16 @@ describe('ApiService', () => {
     expect(warehouse.request.method).toBe('POST');
     warehouse.flush({});
   });
+
+  it('sends server pagination and product-specific filters', () => {
+    service.pagedList('products',{page:2,size:50,search:'tube',categoryId:3,lowStock:true}).subscribe();
+    const request=http.expectOne(req=>req.url==='/api/v1/pages/products'&&req.params.get('page')==='2'&&req.params.get('size')==='50'&&req.params.get('categoryId')==='3'&&req.params.get('lowStock')==='true');
+    expect(request.request.method).toBe('GET');request.flush({content:[],page:2,size:50,totalElements:0,totalPages:0});
+  });
+
+  it('sends personalized report filters and observes the filename header', () => {
+    service.downloadReport('sales','pdf',{dateFrom:'2026-07-01',dateTo:'2026-07-31',partner:'Bati Nord',status:'FACTUREE',title:'Ventes juillet'}).subscribe(response=>expect(response.headers.get('content-disposition')).toContain('ventes-juillet.pdf'));
+    const request=http.expectOne(req=>req.url==='/api/v1/reports/sales.pdf'&&req.params.get('dateFrom')==='2026-07-01'&&req.params.get('partner')==='Bati Nord'&&req.params.get('status')==='FACTUREE');
+    expect(request.request.method).toBe('GET');request.flush(new Blob(),{headers:{'Content-Disposition':'attachment; filename="ventes-juillet.pdf"'}});
+  });
 });

@@ -1,13 +1,16 @@
 import { Component, OnInit } from '@angular/core';
 import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
-import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormArray, FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService, Order, Product } from '../core/api.service';
 import { displayLabel, purchaseStatusOptions, statusTone } from '../core/display-labels';
 import { AuthService } from '../core/auth.service';
+import { ErpModalComponent } from '../shared/erp-modal.component';
+import { ErpPaginationComponent } from '../shared/erp-pagination.component';
+import { ReportExportDialogComponent } from '../shared/report-export-dialog.component';
 
 @Component({
   standalone: true,
-  imports: [DecimalPipe, NgClass, NgFor, NgIf, ReactiveFormsModule],
+  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule, ErpModalComponent, ErpPaginationComponent, ReportExportDialogComponent],
   template: `
     <div class="erp-section-head">
       <div>
@@ -16,9 +19,7 @@ import { AuthService } from '../core/auth.service';
         <p class="erp-subtitle">Creez des achats avec lignes produit; le stock entre automatiquement au statut receptionnee.</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button class="erp-button" (click)="downloadReport('csv')">CSV</button>
-        <button class="erp-button" (click)="downloadReport('xlsx')">Excel</button>
-        <button class="erp-button" (click)="downloadReport('pdf')">PDF</button>
+        <button class="erp-button" (click)="exportOpen=true">Exporter</button>
         <button class="erp-button-primary" (click)="formOpen = true" *ngIf="!formOpen && canWrite">Nouvel achat</button>
       </div>
     </div>
@@ -29,14 +30,7 @@ import { AuthService } from '../core/auth.service';
     </div>
 
     <section class="grid gap-4">
-      <div class="erp-panel fixed inset-x-4 top-8 z-50 max-h-[90vh] overflow-auto shadow-2xl md:inset-x-[10vw]" *ngIf="formOpen && canWrite" role="dialog" aria-modal="true">
-        <div class="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h3 class="text-lg font-black text-slate-950">Nouvel achat</h3>
-            <p class="mt-1 text-sm text-slate-500">Utilisez le statut receptionnee pour alimenter automatiquement le stock.</p>
-          </div>
-          <button class="erp-button" (click)="closeForm()">Fermer</button>
-        </div>
+      <app-erp-modal *ngIf="formOpen && canWrite" title="Nouvel achat" kicker="Opérations" subtitle="Utilisez le statut réceptionnée pour alimenter automatiquement le stock." size="xl" (closeRequested)="closeForm()">
         <form class="grid gap-4" [formGroup]="purchaseForm" (ngSubmit)="addPurchase()">
           <div class="grid gap-3 md:grid-cols-4">
             <label><span class="erp-label">Numero achat</span><input class="erp-input" placeholder="Ex: ACH-2026-001" formControlName="numero"></label>
@@ -88,7 +82,7 @@ import { AuthService } from '../core/auth.service';
           </div>
           <button class="erp-button-primary" [disabled]="purchaseForm.invalid || !suppliers.length || saving">Enregistrer achat</button>
         </form>
-      </div>
+      </app-erp-modal>
 
       <div class="erp-panel">
         <div class="mb-4 flex items-center justify-between gap-3">
@@ -98,11 +92,11 @@ import { AuthService } from '../core/auth.service';
           </div>
           <button class="erp-button" (click)="load()">Actualiser</button>
         </div>
-        <div class="erp-table-wrap">
+        <input class="erp-input mb-4 mt-0 max-w-md" [(ngModel)]="search" (ngModelChange)="page=0" placeholder="Rechercher numéro, fournisseur ou statut..."><div class="erp-table-wrap">
           <table class="erp-table">
             <thead><tr><th>Numero</th><th>Fournisseur</th><th>Statut</th><th>Total</th><th>Stock</th><th>Lignes</th><th>Date</th><th>Document</th></tr></thead>
             <tbody>
-              <tr *ngFor="let row of purchases">
+              <tr *ngFor="let row of displayedPurchases">
                 <td class="font-black text-slate-950">{{ row.numero }}</td>
                 <td>{{ row.fournisseur }}</td>
                 <td><span class="erp-badge" [ngClass]="statusTone(row.statut)">{{ displayLabel(row.statut) }}</span></td>
@@ -119,8 +113,10 @@ import { AuthService } from '../core/auth.service';
           </table>
         </div>
         <p class="erp-empty mt-4" *ngIf="!purchases.length">Aucun achat enregistre.</p>
+        <app-erp-pagination [page]="page" [pageSize]="pageSize" [totalPages]="purchasePages" [totalElements]="filteredPurchases.length" label="achat(s)" (pageChange)="page=$event" (pageSizeChange)="pageSize=$event;page=0"></app-erp-pagination>
       </div>
     </section>
+    <app-report-export-dialog *ngIf="exportOpen" type="purchases" [partners]="supplierNames" partnerLabel="Fournisseur" [statuses]="purchaseStatusOptions" (closed)="exportOpen=false"></app-report-export-dialog>
   `
 })
 export class PurchasesComponent implements OnInit {
@@ -132,6 +128,14 @@ export class PurchasesComponent implements OnInit {
   selectedSupplier: any;
   products: Product[] = [];
   formOpen = false;
+  exportOpen = false;
+  search = '';
+  page = 0;
+  pageSize = 20;
+  get filteredPurchases() { const q=this.search.toLowerCase();return this.purchases.filter(p=>[p.numero,p.fournisseur,p.statut].some(v=>String(v||'').toLowerCase().includes(q))); }
+  get displayedPurchases() { return this.filteredPurchases.slice(this.page*this.pageSize,this.page*this.pageSize+this.pageSize); }
+  get purchasePages() { return Math.max(1,Math.ceil(this.filteredPurchases.length/this.pageSize)); }
+  get supplierNames() { return this.suppliers.map(s=>s.raisonSociale); }
   saving = false;
   success = '';
   error = '';
@@ -209,6 +213,7 @@ export class PurchasesComponent implements OnInit {
         this.purchases = [purchase, ...this.purchases];
         this.success = 'Achat ajoute.';
         this.saving = false;
+        this.purchaseForm.markAsPristine();
         this.closeForm();
         this.load();
       },
@@ -220,6 +225,7 @@ export class PurchasesComponent implements OnInit {
   }
 
   closeForm() {
+    if (this.purchaseForm.dirty && !confirm('Abandonner les modifications ?')) return;
     this.formOpen = false;
     this.purchaseForm.reset({ numero: '', fournisseur: this.suppliers[0]?.raisonSociale ?? '', statut: 'COMMANDEE', date: this.today() });
     this.lignes.clear();
@@ -244,14 +250,6 @@ export class PurchasesComponent implements OnInit {
   private clearMessages() {
     this.success = '';
     this.error = '';
-  }
-
-  downloadReport(format: 'csv' | 'xlsx' | 'pdf') {
-    this.clearMessages();
-    this.api.downloadReport('purchases', format).subscribe({
-      next: blob => this.saveBlob(blob, `rapport-purchases.${format}`),
-      error: () => this.error = 'Impossible de telecharger le rapport achats.'
-    });
   }
 
   downloadDocument(row: Order) {

@@ -7,6 +7,8 @@ export interface ApiHealth {
   timestamp?: string;
 }
 export interface PageResponse<T> { content: T[]; page: number; size: number; totalElements: number; totalPages: number; }
+export type ReportType = 'stock' | 'sales' | 'purchases' | 'payments';
+export interface ReportFilters { dateFrom?:string;dateTo?:string;partner?:string;categoryId?:number;status?:string;paymentType?:string;lowStock?:boolean;title?:string; }
 
 export interface Category {
   id: number;
@@ -105,6 +107,7 @@ export interface Payment {
   partnerName?: string | null;
   orderType?: string | null;
   orderId?: number | null;
+  date?: string | null;
 }
 
 export interface Shipment {
@@ -235,6 +238,7 @@ export interface PaymentRequest {
   partnerName?: string | null;
   orderType?: string | null;
   orderId?: number | null;
+  date?: string | null;
 }
 
 export interface ShipmentRequest {
@@ -273,7 +277,7 @@ export class ApiService {
   constructor(private http: HttpClient) {}
 
   health() { return this.http.get<ApiHealth>('/api/v1/system/health'); }
-  pagedList<T>(resource: 'products'|'clients'|'suppliers'|'sales'|'purchases'|'payments'|'users'|'movements'|'warehouses'|'shipments'|'alerts', filters: {page?:number;size?:number;search?:string;sort?:string}={}) { let params=new HttpParams();Object.entries(filters).forEach(([k,v])=>{if(v!==undefined&&v!=='')params=params.set(k,String(v));});return this.http.get<PageResponse<T>>(`/api/v1/pages/${resource}`,{params}); }
+  pagedList<T>(resource: 'products'|'clients'|'suppliers'|'sales'|'purchases'|'payments'|'users'|'movements'|'warehouses'|'shipments'|'alerts', filters: {page?:number;size?:number;search?:string;sort?:string;categoryId?:number|null;lowStock?:boolean}={}) { let params=new HttpParams();Object.entries(filters).forEach(([k,v])=>{if(v!==undefined&&v!==''&&v!==null)params=params.set(k,String(v));});return this.http.get<PageResponse<T>>(`/api/v1/pages/${resource}`,{params}); }
   dashboard() { return this.http.get<DashboardData>('/api/v1/dashboard'); }
 
   categories() { return this.http.get<Category[]>('/api/v1/catalog/categories'); }
@@ -336,10 +340,9 @@ export class ApiService {
   changePassword(currentPassword: string, newPassword: string) { return this.http.post<{ message: string }>('/api/v1/profile/password', { currentPassword, newPassword }); }
   uploadMedia(entity: 'profile' | 'client' | 'supplier', id: number, file: File) { const body = new FormData(); body.append('file', file); return this.http.post<{ path: string; url: string }>(`/api/v1/media/${entity}/${id}`, body); }
 
-  downloadReport(type: 'stock' | 'sales' | 'purchases' | 'payments', format: 'csv' | 'xlsx' | 'pdf') {
-    return this.http.get(`/api/v1/reports/${type}.${format}`, {
-      responseType: 'blob'
-    });
+  downloadReport(type: ReportType, format: 'csv' | 'xlsx' | 'pdf', filters: ReportFilters = {}) {
+    let params=new HttpParams();Object.entries(filters).forEach(([key,value])=>{if(value!==undefined&&value!==''&&value!==false)params=params.set(key,String(value));});
+    return this.http.get(`/api/v1/reports/${type}.${format}`, { responseType: 'blob', observe: 'response', params });
   }
   downloadDocument(kind: 'sale' | 'purchase' | 'client' | 'supplier', id: number) { return this.http.get(`/api/v1/reports/documents/${kind}/${id}.pdf`, { responseType: 'blob' }); }
 }

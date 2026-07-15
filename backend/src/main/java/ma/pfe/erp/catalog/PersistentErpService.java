@@ -521,7 +521,7 @@ public class PersistentErpService {
         return jdbc.queryForList("""
                 SELECT id, reference, type, montant, statut,
                        partner_type AS "partnerType", partner_name AS "partnerName",
-                       order_type AS "orderType", order_id AS "orderId"
+                       order_type AS "orderType", order_id AS "orderId", payment_date AS date
                 FROM payments
                 ORDER BY id DESC
                 """);
@@ -539,8 +539,8 @@ public class PersistentErpService {
         jdbc.update(connection -> {
             var ps = connection.prepareStatement(
                     """
-                    INSERT INTO payments(reference, type, montant, statut, partner_type, partner_name, order_type, order_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO payments(reference, type, montant, statut, partner_type, partner_name, order_type, order_id, payment_date)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     new String[]{"id"});
             ps.setString(1, reference);
@@ -551,6 +551,7 @@ public class PersistentErpService {
             ps.setString(6, emptyToNull(text(payment.partnerName())));
             ps.setString(7, emptyToNull(text(payment.orderType())));
             if (payment.orderId() == null) ps.setObject(8, null); else ps.setLong(8, payment.orderId());
+            ps.setDate(9, dateOrToday(payment.date()));
             return ps;
         }, keyHolder);
         var saved = paymentById(generatedId(keyHolder));
@@ -565,7 +566,7 @@ public class PersistentErpService {
         }
         jdbc.update("""
                 UPDATE payments
-                SET reference = ?, type = ?, montant = ?, statut = ?, partner_type = ?, partner_name = ?, order_type = ?, order_id = ?
+                SET reference = ?, type = ?, montant = ?, statut = ?, partner_type = ?, partner_name = ?, order_type = ?, order_id = ?, payment_date = ?
                 WHERE id = ?
                 """,
                 textOrDefault(payment.reference(), "PAY-" + id),
@@ -575,7 +576,7 @@ public class PersistentErpService {
                 emptyToNull(text(payment.partnerType())),
                 emptyToNull(text(payment.partnerName())),
                 emptyToNull(text(payment.orderType())),
-                payment.orderId(),
+                payment.orderId(), dateOrToday(payment.date()),
                 id);
         audit("UPDATE", "payments", id);
         return paymentById(id);
@@ -585,7 +586,7 @@ public class PersistentErpService {
         return jdbc.queryForMap("""
                 SELECT id, reference, type, montant, statut,
                        partner_type AS "partnerType", partner_name AS "partnerName",
-                       order_type AS "orderType", order_id AS "orderId"
+                       order_type AS "orderType", order_id AS "orderId", payment_date AS date
                 FROM payments
                 WHERE id = ?
                 """, id);
@@ -1014,7 +1015,7 @@ public class PersistentErpService {
                                    BigDecimal remise, BigDecimal tva) {}
 
     public record PaymentRequest(String reference, String type, BigDecimal montant, String statut,
-                                 String partnerType, String partnerName, String orderType, Long orderId) {}
+                                 String partnerType, String partnerName, String orderType, Long orderId, String date) {}
 
     public record ShipmentRequest(String reference, String mode, String port, String statut, String eta) {}
 }
