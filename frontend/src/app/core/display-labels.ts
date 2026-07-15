@@ -3,6 +3,8 @@ export interface DisplayOption {
   label: string;
 }
 
+export type OperationWorkflow = 'sales' | 'purchases' | 'payments' | 'shipments';
+
 export const saleStatusOptions: DisplayOption[] = [
   { value: 'EN_PREPARATION', label: 'En préparation' },
   { value: 'FACTUREE', label: 'Facturée' },
@@ -58,6 +60,28 @@ const labels = new Map<string, string>([
 export function displayLabel(value: string | null | undefined): string {
   if (!value) return '-';
   return labels.get(value) ?? value;
+}
+
+export function nextStatusOptions(workflow: OperationWorkflow, currentStatus: string): DisplayOption[] {
+  const targets: Record<OperationWorkflow, Record<string, string[]>> = {
+    sales: {
+      EN_PREPARATION: ['FACTUREE', 'LIVREE'],
+      FACTUREE: ['LIVREE']
+    },
+    purchases: {
+      COMMANDEE: ['RECEPTIONNEE'],
+      RECEPTIONNEE: ['PAYEE']
+    },
+    payments: {
+      EN_ATTENTE: ['VALIDE', 'REJETE']
+    },
+    shipments: {
+      EN_PREPARATION: ['EN_TRANSIT'],
+      EN_TRANSIT: ['DOCUMENTS_OK'],
+      DOCUMENTS_OK: ['LIVRE']
+    }
+  };
+  return (targets[workflow][currentStatus] ?? []).map(value => ({ value, label: displayLabel(value) }));
 }
 
 export function statusTone(value: string | null | undefined): string {

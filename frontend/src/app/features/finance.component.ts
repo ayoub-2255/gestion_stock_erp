@@ -2,14 +2,15 @@ import { Component, OnInit } from '@angular/core';
 import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService, Client, Order, Payment, Supplier } from '../core/api.service';
-import { displayLabel, paymentStatusOptions, paymentTypeOptions, statusTone } from '../core/display-labels';
+import { displayLabel, nextStatusOptions, paymentStatusOptions, paymentTypeOptions, statusTone } from '../core/display-labels';
 import { ErpModalComponent } from '../shared/erp-modal.component';
 import { ErpPaginationComponent } from '../shared/erp-pagination.component';
 import { ReportExportDialogComponent } from '../shared/report-export-dialog.component';
+import { OperationStatusDialogComponent } from '../shared/operation-status-dialog.component';
 
 @Component({
   standalone: true,
-  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule, ErpModalComponent, ErpPaginationComponent, ReportExportDialogComponent],
+  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule, ErpModalComponent, ErpPaginationComponent, ReportExportDialogComponent, OperationStatusDialogComponent],
   template: `
     <div class="erp-section-head">
       <div>
@@ -67,7 +68,7 @@ import { ReportExportDialogComponent } from '../shared/report-export-dialog.comp
         </div>
         <input class="erp-input mb-4 mt-0 max-w-md" [(ngModel)]="search" (ngModelChange)="page=0" placeholder="Rechercher reference, partenaire ou statut..."><div class="erp-table-wrap">
           <table class="erp-table">
-            <thead><tr><th>Reference</th><th>Type</th><th>Partenaire</th><th>Commande</th><th>Date</th><th>Montant</th><th>Statut</th></tr></thead>
+            <thead><tr><th>Reference</th><th>Type</th><th>Partenaire</th><th>Commande</th><th>Date</th><th>Montant</th><th>Statut</th><th>Action</th></tr></thead>
             <tbody>
             <tr *ngFor="let p of displayedPayments">
                 <td class="font-black text-slate-950">{{ p.reference }}</td>
@@ -77,6 +78,7 @@ import { ReportExportDialogComponent } from '../shared/report-export-dialog.comp
                 <td>{{p.date||'-'}}</td>
                 <td>{{ p.montant | number:'1.0-0' }} MAD</td>
                 <td><span class="erp-badge" [ngClass]="statusTone(p.statut)">{{ displayLabel(p.statut) }}</span></td>
+                <td><button class="erp-button-primary" *ngIf="nextStatuses(p).length" (click)="openProgress(p)">Faire progresser</button></td>
               </tr>
             </tbody>
           </table>
@@ -86,6 +88,7 @@ import { ReportExportDialogComponent } from '../shared/report-export-dialog.comp
       </div>
     </section>
     <app-report-export-dialog *ngIf="exportOpen" type="payments" [partners]="allPartnerNames" [statuses]="paymentStatusOptions" (closed)="exportOpen=false"></app-report-export-dialog>
+    <app-operation-status-dialog *ngIf="progressingPayment" entityLabel="le paiement" [currentStatus]="progressingPayment.statut" [options]="nextStatuses(progressingPayment)" [saving]="statusSaving" [error]="statusError" (closed)="closeProgress()" (submitted)="progressPayment($event)"></app-operation-status-dialog>
   `
 })
 export class FinanceComponent implements OnInit {
@@ -100,6 +103,9 @@ export class FinanceComponent implements OnInit {
   purchases: Order[] = [];
   formOpen = false;
   exportOpen = false;
+  progressingPayment: Payment | null = null;
+  statusSaving = false;
+  statusError = '';
   search = '';
   page = 0;
   pageSize = 20;
@@ -142,6 +148,37 @@ export class FinanceComponent implements OnInit {
     this.api.suppliers().subscribe(items => this.suppliers = items);
     this.api.sales().subscribe(items => this.sales = items);
     this.api.purchases().subscribe(items => this.purchases = items);
+  }
+
+  nextStatuses(payment: Payment) { return nextStatusOptions('payments', payment.statut); }
+
+  openProgress(payment: Payment) {
+    this.progressingPayment = payment;
+    this.statusError = '';
+  }
+
+  closeProgress() {
+    if (this.statusSaving) return;
+    this.progressingPayment = null;
+    this.statusError = '';
+  }
+
+  progressPayment(statut: string) {
+    if (!this.progressingPayment || this.statusSaving) return;
+    this.statusSaving = true;
+    this.statusError = '';
+    this.api.updatePaymentStatus(this.progressingPayment.id, statut).subscribe({
+      next: updated => {
+        this.payments = this.payments.map(payment => payment.id === updated.id ? updated : payment);
+        this.statusSaving = false;
+        this.progressingPayment = null;
+        this.success = `Paiement ${updated.reference} mis à jour.`;
+      },
+      error: err => {
+        this.statusSaving = false;
+        this.statusError = err?.error?.message || 'Impossible de changer le statut du paiement.';
+      }
+    });
   }
 
   addPayment() {

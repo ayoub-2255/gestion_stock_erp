@@ -1,5 +1,6 @@
 package ma.pfe.erp.catalog;
 
+import jakarta.validation.constraints.NotBlank;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -503,6 +504,11 @@ public class PersistentErpService {
         return updateOrder("sales_orders", "client", id, sale);
     }
 
+    @Transactional
+    public Map<String, Object> updateSaleStatus(long id, StatusUpdateRequest request) {
+        return updateOrderStatus("sales_orders", "client", id, request.statut());
+    }
+
     public List<Map<String, Object>> purchases() {
         return ordersWithLines("purchase_orders", "purchase_order_lines", "fournisseur");
     }
@@ -515,6 +521,11 @@ public class PersistentErpService {
     @Transactional
     public Map<String, Object> updatePurchase(long id, OrderRequest purchase) {
         return updateOrder("purchase_orders", "fournisseur", id, purchase);
+    }
+
+    @Transactional
+    public Map<String, Object> updatePurchaseStatus(long id, StatusUpdateRequest request) {
+        return updateOrderStatus("purchase_orders", "fournisseur", id, request.statut());
     }
 
     public List<Map<String, Object>> payments() {
@@ -531,6 +542,7 @@ public class PersistentErpService {
         var reference = textOrDefault(payment.reference(), "PAY-" + System.currentTimeMillis());
         var type = textOrDefault(payment.type(), "ENCAISSEMENT").toUpperCase();
         var statut = textOrDefault(payment.statut(), "EN_ATTENTE").toUpperCase();
+        requireKnownStatus("payments", statut);
         var amount = decimal(payment.montant());
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Le montant doit etre superieur a zero");
@@ -559,7 +571,11 @@ public class PersistentErpService {
         return saved;
     }
 
+    @Transactional
     public Map<String, Object> updatePayment(long id, PaymentRequest payment) {
+        var currentStatus = lockedStatus("payments", id);
+        var targetStatus = text(payment.statut()).isBlank() ? currentStatus : normalizedStatus(payment.statut());
+        requireTransition("payments", currentStatus, targetStatus);
         var amount = decimal(payment.montant());
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Le montant doit etre superieur a zero");
@@ -572,13 +588,24 @@ public class PersistentErpService {
                 textOrDefault(payment.reference(), "PAY-" + id),
                 textOrDefault(payment.type(), "ENCAISSEMENT").toUpperCase(),
                 amount,
-                textOrDefault(payment.statut(), "EN_ATTENTE").toUpperCase(),
+                targetStatus,
                 emptyToNull(text(payment.partnerType())),
                 emptyToNull(text(payment.partnerName())),
                 emptyToNull(text(payment.orderType())),
                 payment.orderId(), dateOrToday(payment.date()),
                 id);
         audit("UPDATE", "payments", id);
+        return paymentById(id);
+    }
+
+    @Transactional
+    public Map<String, Object> updatePaymentStatus(long id, StatusUpdateRequest request) {
+        var targetStatus = normalizedStatus(request.statut());
+        var currentStatus = lockedStatus("payments", id);
+        if (currentStatus.equals(targetStatus)) return paymentById(id);
+        requireTransition("payments", currentStatus, targetStatus);
+        jdbc.update("UPDATE payments SET statut = ? WHERE id = ?", targetStatus, id);
+        audit("STATUS_UPDATE", "payments", id);
         return paymentById(id);
     }
 
@@ -604,6 +631,7 @@ public class PersistentErpService {
         var mode = textOrDefault(shipment.mode(), "MARITIME").toUpperCase();
         var reference = textOrDefault(shipment.reference(), (mode.startsWith("EXP") ? "EXP-" : "IMP-") + System.currentTimeMillis());
         var statut = textOrDefault(shipment.statut(), "EN_PREPARATION").toUpperCase();
+        requireKnownStatus("shipments", statut);
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var ps = connection.prepareStatement(
@@ -621,7 +649,11 @@ public class PersistentErpService {
         return saved;
     }
 
+    @Transactional
     public Map<String, Object> updateShipment(long id, ShipmentRequest shipment) {
+        var currentStatus = lockedStatus("shipments", id);
+        var targetStatus = text(shipment.statut()).isBlank() ? currentStatus : normalizedStatus(shipment.statut());
+        requireTransition("shipments", currentStatus, targetStatus);
         jdbc.update("""
                 UPDATE shipments
                 SET reference = ?, mode = ?, port = ?, statut = ?, eta = ?
@@ -630,10 +662,21 @@ public class PersistentErpService {
                 textOrDefault(shipment.reference(), "IMP-" + id),
                 textOrDefault(shipment.mode(), "MARITIME").toUpperCase(),
                 emptyToNull(text(shipment.port())),
-                textOrDefault(shipment.statut(), "EN_PREPARATION").toUpperCase(),
+                targetStatus,
                 dateOrNull(shipment.eta()),
                 id);
         audit("UPDATE", "shipments", id);
+        return shipmentById(id);
+    }
+
+    @Transactional
+    public Map<String, Object> updateShipmentStatus(long id, StatusUpdateRequest request) {
+        var targetStatus = normalizedStatus(request.statut());
+        var currentStatus = lockedStatus("shipments", id);
+        if (currentStatus.equals(targetStatus)) return shipmentById(id);
+        requireTransition("shipments", currentStatus, targetStatus);
+        jdbc.update("UPDATE shipments SET statut = ? WHERE id = ?", targetStatus, id);
+        audit("STATUS_UPDATE", "shipments", id);
         return shipmentById(id);
     }
 
@@ -717,7 +760,8 @@ public class PersistentErpService {
 
     private Map<String, Object> addOrder(String table, String partnerColumn, OrderRequest payload, String prefix) {
         var numero = textOrDefault(payload.numero(), prefix + "-" + System.currentTimeMillis());
-        var statut = textOrDefault(payload.statut(), "BROUILLON").toUpperCase();
+        var statut = textOrDefault(payload.statut(), initialStatus(table)).toUpperCase();
+        requireKnownStatus(table, statut);
         var partner = text(partnerColumn.equals("client") ? payload.client() : payload.fournisseur());
         var total = orderTotal(payload);
         var keyHolder = new GeneratedKeyHolder();
@@ -741,11 +785,13 @@ public class PersistentErpService {
     }
 
     private Map<String, Object> updateOrder(String table, String partnerColumn, long id, OrderRequest payload) {
+        var currentStatus = lockedStatus(table, id);
         var alreadyApplied = Boolean.TRUE.equals(jdbc.queryForObject("SELECT stock_applied FROM %s WHERE id = ?".formatted(table), Boolean.class, id));
         if (alreadyApplied && payload.lignes() != null && !payload.lignes().isEmpty()) {
             throw new IllegalArgumentException("Impossible de modifier les lignes apres application du stock");
         }
-        var statut = textOrDefault(payload.statut(), "BROUILLON").toUpperCase();
+        var statut = text(payload.statut()).isBlank() ? currentStatus : normalizedStatus(payload.statut());
+        requireTransition(table, currentStatus, statut);
         jdbc.update("""
                 UPDATE %s
                 SET numero = ?, %s = ?, statut = ?, total = ?, order_date = ?
@@ -763,6 +809,79 @@ public class PersistentErpService {
         applyOrderStockIfNeeded(table, partnerColumn, id, statut);
         audit("UPDATE", table, id);
         return orderById(table, partnerColumn, id);
+    }
+
+    private Map<String, Object> updateOrderStatus(String table, String partnerColumn, long id, String requestedStatus) {
+        var targetStatus = normalizedStatus(requestedStatus);
+        var currentStatus = lockedStatus(table, id);
+        if (currentStatus.equals(targetStatus)) return orderById(table, partnerColumn, id);
+        requireTransition(table, currentStatus, targetStatus);
+        jdbc.update("UPDATE %s SET statut = ? WHERE id = ?".formatted(table), targetStatus, id);
+        applyOrderStockIfNeeded(table, partnerColumn, id, targetStatus);
+        audit("STATUS_UPDATE", table, id);
+        return orderById(table, partnerColumn, id);
+    }
+
+    private String lockedStatus(String table, long id) {
+        var rows = jdbc.queryForList("SELECT statut FROM %s WHERE id = ? FOR UPDATE".formatted(table), id);
+        if (rows.isEmpty()) throw new IllegalArgumentException("Operation introuvable");
+        return normalizedStatus(rows.getFirst().get("statut"));
+    }
+
+    private void requireTransition(String workflow, String currentStatus, String targetStatus) {
+        requireKnownStatus(workflow, currentStatus);
+        requireKnownStatus(workflow, targetStatus);
+        if (currentStatus.equals(targetStatus)) return;
+        var allowed = switch (workflow) {
+            case "sales_orders" -> switch (currentStatus) {
+                case "EN_PREPARATION" -> List.of("FACTUREE", "LIVREE");
+                case "FACTUREE" -> List.of("LIVREE");
+                default -> List.<String>of();
+            };
+            case "purchase_orders" -> switch (currentStatus) {
+                case "COMMANDEE" -> List.of("RECEPTIONNEE");
+                case "RECEPTIONNEE" -> List.of("PAYEE");
+                default -> List.<String>of();
+            };
+            case "payments" -> currentStatus.equals("EN_ATTENTE") ? List.of("VALIDE", "REJETE") : List.<String>of();
+            case "shipments" -> switch (currentStatus) {
+                case "EN_PREPARATION" -> List.of("EN_TRANSIT");
+                case "EN_TRANSIT" -> List.of("DOCUMENTS_OK");
+                case "DOCUMENTS_OK" -> List.of("LIVRE");
+                default -> List.<String>of();
+            };
+            default -> List.<String>of();
+        };
+        if (!allowed.contains(targetStatus)) {
+            throw new IllegalArgumentException("Transition interdite de " + currentStatus + " vers " + targetStatus);
+        }
+    }
+
+    private void requireKnownStatus(String workflow, String status) {
+        var known = switch (workflow) {
+            case "sales_orders" -> List.of("EN_PREPARATION", "FACTUREE", "LIVREE");
+            case "purchase_orders" -> List.of("COMMANDEE", "RECEPTIONNEE", "PAYEE");
+            case "payments" -> List.of("EN_ATTENTE", "VALIDE", "REJETE");
+            case "shipments" -> List.of("EN_PREPARATION", "EN_TRANSIT", "DOCUMENTS_OK", "LIVRE");
+            default -> List.<String>of();
+        };
+        if (!known.contains(status)) throw new IllegalArgumentException("Statut inconnu: " + status);
+    }
+
+    private static String initialStatus(String workflow) {
+        return switch (workflow) {
+            case "sales_orders" -> "EN_PREPARATION";
+            case "purchase_orders" -> "COMMANDEE";
+            case "payments" -> "EN_ATTENTE";
+            case "shipments" -> "EN_PREPARATION";
+            default -> throw new IllegalArgumentException("Workflow inconnu: " + workflow);
+        };
+    }
+
+    private static String normalizedStatus(Object value) {
+        var status = text(value).toUpperCase();
+        if (status.isBlank()) throw new IllegalArgumentException("Le statut est obligatoire");
+        return status;
     }
 
     private Map<String, Object> orderById(String table, String partnerColumn, long id) {
@@ -1018,4 +1137,6 @@ public class PersistentErpService {
                                  String partnerType, String partnerName, String orderType, Long orderId, String date) {}
 
     public record ShipmentRequest(String reference, String mode, String port, String statut, String eta) {}
+
+    public record StatusUpdateRequest(@NotBlank String statut) {}
 }

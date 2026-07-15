@@ -2,15 +2,16 @@ import { Component, OnInit } from '@angular/core';
 import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
 import { FormArray, FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService, Order, Product } from '../core/api.service';
-import { displayLabel, purchaseStatusOptions, statusTone } from '../core/display-labels';
+import { displayLabel, nextStatusOptions, purchaseStatusOptions, statusTone } from '../core/display-labels';
 import { AuthService } from '../core/auth.service';
 import { ErpModalComponent } from '../shared/erp-modal.component';
 import { ErpPaginationComponent } from '../shared/erp-pagination.component';
 import { ReportExportDialogComponent } from '../shared/report-export-dialog.component';
+import { OperationStatusDialogComponent } from '../shared/operation-status-dialog.component';
 
 @Component({
   standalone: true,
-  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule, ErpModalComponent, ErpPaginationComponent, ReportExportDialogComponent],
+  imports: [DecimalPipe, NgClass, NgFor, NgIf, FormsModule, ReactiveFormsModule, ErpModalComponent, ErpPaginationComponent, ReportExportDialogComponent, OperationStatusDialogComponent],
   template: `
     <div class="erp-section-head">
       <div>
@@ -94,7 +95,7 @@ import { ReportExportDialogComponent } from '../shared/report-export-dialog.comp
         </div>
         <input class="erp-input mb-4 mt-0 max-w-md" [(ngModel)]="search" (ngModelChange)="page=0" placeholder="Rechercher numéro, fournisseur ou statut..."><div class="erp-table-wrap">
           <table class="erp-table">
-            <thead><tr><th>Numero</th><th>Fournisseur</th><th>Statut</th><th>Total</th><th>Stock</th><th>Lignes</th><th>Date</th><th>Document</th></tr></thead>
+            <thead><tr><th>Numero</th><th>Fournisseur</th><th>Statut</th><th>Total</th><th>Stock</th><th>Lignes</th><th>Date</th><th>Actions</th></tr></thead>
             <tbody>
               <tr *ngFor="let row of displayedPurchases">
                 <td class="font-black text-slate-950">{{ row.numero }}</td>
@@ -107,7 +108,7 @@ import { ReportExportDialogComponent } from '../shared/report-export-dialog.comp
                   <span *ngIf="!row.lignes?.length">-</span>
                 </td>
                 <td>{{ row.date }}</td>
-                <td><button class="erp-button" (click)="downloadDocument(row)">Bon PDF</button></td>
+                <td><div class="flex flex-wrap gap-2"><button class="erp-button" (click)="downloadDocument(row)">Bon PDF</button><button class="erp-button-primary" *ngIf="canWrite && nextStatuses(row).length" (click)="openProgress(row)">Faire progresser</button></div></td>
               </tr>
             </tbody>
           </table>
@@ -117,6 +118,7 @@ import { ReportExportDialogComponent } from '../shared/report-export-dialog.comp
       </div>
     </section>
     <app-report-export-dialog *ngIf="exportOpen" type="purchases" [partners]="supplierNames" partnerLabel="Fournisseur" [statuses]="purchaseStatusOptions" (closed)="exportOpen=false"></app-report-export-dialog>
+    <app-operation-status-dialog *ngIf="progressingPurchase" entityLabel="l'achat" [currentStatus]="progressingPurchase.statut" [options]="nextStatuses(progressingPurchase)" [warning]="progressingPurchase.statut === 'COMMANDEE' ? 'La réception ajoutera les quantités achetées au stock.' : ''" [saving]="statusSaving" [error]="statusError" (closed)="closeProgress()" (submitted)="progressPurchase($event)"></app-operation-status-dialog>
   `
 })
 export class PurchasesComponent implements OnInit {
@@ -129,6 +131,9 @@ export class PurchasesComponent implements OnInit {
   products: Product[] = [];
   formOpen = false;
   exportOpen = false;
+  progressingPurchase: Order | null = null;
+  statusSaving = false;
+  statusError = '';
   search = '';
   page = 0;
   pageSize = 20;
@@ -175,6 +180,37 @@ export class PurchasesComponent implements OnInit {
       this.syncSupplierInfo();
     });
     this.api.products().subscribe(items => this.products = items);
+  }
+
+  nextStatuses(row: Order) { return nextStatusOptions('purchases', row.statut); }
+
+  openProgress(row: Order) {
+    this.progressingPurchase = row;
+    this.statusError = '';
+  }
+
+  closeProgress() {
+    if (this.statusSaving) return;
+    this.progressingPurchase = null;
+    this.statusError = '';
+  }
+
+  progressPurchase(statut: string) {
+    if (!this.progressingPurchase || this.statusSaving) return;
+    this.statusSaving = true;
+    this.statusError = '';
+    this.api.updatePurchaseStatus(this.progressingPurchase.id, statut).subscribe({
+      next: updated => {
+        this.purchases = this.purchases.map(row => row.id === updated.id ? updated : row);
+        this.statusSaving = false;
+        this.progressingPurchase = null;
+        this.success = `Achat ${updated.numero} mis à jour.`;
+      },
+      error: err => {
+        this.statusSaving = false;
+        this.statusError = err?.error?.message || "Impossible de changer le statut de l'achat.";
+      }
+    });
   }
 
   addLine() {

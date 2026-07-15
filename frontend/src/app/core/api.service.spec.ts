@@ -58,4 +58,20 @@ describe('ApiService', () => {
     const request=http.expectOne(req=>req.url==='/api/v1/reports/sales.pdf'&&req.params.get('dateFrom')==='2026-07-01'&&req.params.get('partner')==='Bati Nord'&&req.params.get('status')==='FACTUREE');
     expect(request.request.method).toBe('GET');request.flush(new Blob(),{headers:{'Content-Disposition':'attachment; filename="ventes-juillet.pdf"'}});
   });
+
+  it('uses dedicated PATCH endpoints for status progressions', () => {
+    const calls: Array<[() => void, string]> = [
+      [() => service.updateSaleStatus(1, 'LIVREE').subscribe(), '/api/v1/sales/1/status'],
+      [() => service.updatePurchaseStatus(2, 'RECEPTIONNEE').subscribe(), '/api/v1/purchases/2/status'],
+      [() => service.updatePaymentStatus(3, 'VALIDE').subscribe(), '/api/v1/finance/payments/3/status'],
+      [() => service.updateShipmentStatus(4, 'EN_TRANSIT').subscribe(), '/api/v1/import-export/shipments/4/status']
+    ];
+    for (const [call, url] of calls) {
+      call();
+      const request = http.expectOne(url);
+      expect(request.request.method).toBe('PATCH');
+      expect(request.request.body.statut).toBeTruthy();
+      request.flush({});
+    }
+  });
 });

@@ -1,5 +1,6 @@
 package ma.pfe.erp.business;
 
+import jakarta.validation.Valid;
 import ma.pfe.erp.catalog.PersistentErpService;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,6 +31,11 @@ public class BusinessController {
         return data.updateSale(id, sale);
     }
 
+    @PatchMapping("/sales/{id}/status")
+    public Map<String, Object> updateSaleStatus(@PathVariable long id, @Valid @RequestBody PersistentErpService.StatusUpdateRequest request) {
+        return data.updateSaleStatus(id, request);
+    }
+
     @GetMapping("/purchases")
     public List<Map<String, Object>> purchases() {
         return data.purchases();
@@ -43,6 +49,11 @@ public class BusinessController {
     @PutMapping("/purchases/{id}")
     public Map<String, Object> updatePurchase(@PathVariable long id, @RequestBody PersistentErpService.OrderRequest purchase) {
         return data.updatePurchase(id, purchase);
+    }
+
+    @PatchMapping("/purchases/{id}/status")
+    public Map<String, Object> updatePurchaseStatus(@PathVariable long id, @Valid @RequestBody PersistentErpService.StatusUpdateRequest request) {
+        return data.updatePurchaseStatus(id, request);
     }
 
     @GetMapping("/finance/payments")
@@ -60,6 +71,11 @@ public class BusinessController {
         return data.updatePayment(id, payment);
     }
 
+    @PatchMapping("/finance/payments/{id}/status")
+    public Map<String, Object> updatePaymentStatus(@PathVariable long id, @Valid @RequestBody PersistentErpService.StatusUpdateRequest request) {
+        return data.updatePaymentStatus(id, request);
+    }
+
     @GetMapping("/import-export/shipments")
     public List<Map<String, Object>> shipments() {
         return data.shipments();
@@ -73,5 +89,10 @@ public class BusinessController {
     @PutMapping("/import-export/shipments/{id}")
     public Map<String, Object> updateShipment(@PathVariable long id, @RequestBody PersistentErpService.ShipmentRequest shipment) {
         return data.updateShipment(id, shipment);
+    }
+
+    @PatchMapping("/import-export/shipments/{id}/status")
+    public Map<String, Object> updateShipmentStatus(@PathVariable long id, @Valid @RequestBody PersistentErpService.StatusUpdateRequest request) {
+        return data.updateShipmentStatus(id, request);
     }
 }

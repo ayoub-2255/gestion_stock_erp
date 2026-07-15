@@ -307,15 +307,19 @@ export class ApiService {
   sales() { return this.http.get<Order[]>('/api/v1/sales'); }
   addSale(sale: OrderRequest) { return this.http.post<Order>('/api/v1/sales', sale); }
   updateSale(id: number, sale: OrderRequest) { return this.http.put<Order>(`/api/v1/sales/${id}`, sale); }
+  updateSaleStatus(id: number, statut: string) { return this.http.patch<Order>(`/api/v1/sales/${id}/status`, { statut }); }
   purchases() { return this.http.get<Order[]>('/api/v1/purchases'); }
   addPurchase(purchase: OrderRequest) { return this.http.post<Order>('/api/v1/purchases', purchase); }
   updatePurchase(id: number, purchase: OrderRequest) { return this.http.put<Order>(`/api/v1/purchases/${id}`, purchase); }
+  updatePurchaseStatus(id: number, statut: string) { return this.http.patch<Order>(`/api/v1/purchases/${id}/status`, { statut }); }
   payments() { return this.http.get<Payment[]>('/api/v1/finance/payments'); }
   addPayment(payment: PaymentRequest) { return this.http.post<Payment>('/api/v1/finance/payments', payment); }
   updatePayment(id: number, payment: PaymentRequest) { return this.http.put<Payment>(`/api/v1/finance/payments/${id}`, payment); }
+  updatePaymentStatus(id: number, statut: string) { return this.http.patch<Payment>(`/api/v1/finance/payments/${id}/status`, { statut }); }
   shipments() { return this.http.get<Shipment[]>('/api/v1/import-export/shipments'); }
   addShipment(shipment: ShipmentRequest) { return this.http.post<Shipment>('/api/v1/import-export/shipments', shipment); }
   updateShipment(id: number, shipment: ShipmentRequest) { return this.http.put<Shipment>(`/api/v1/import-export/shipments/${id}`, shipment); }
+  updateShipmentStatus(id: number, statut: string) { return this.http.patch<Shipment>(`/api/v1/import-export/shipments/${id}/status`, { statut }); }
 
   clients() { return this.http.get<Client[]>('/api/v1/partners/clients'); }
   clientDetails(id: number) { return this.http.get<Client>(`/api/v1/partners/clients/${id}`); }
