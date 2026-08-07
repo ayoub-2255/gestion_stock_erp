@@ -30,6 +30,9 @@ public class InventoryController {
         return data.updateWarehouse(id, warehouse);
     }
 
+    @GetMapping("/warehouses/{id}")
+    public Map<String,Object> warehouseDetails(@PathVariable long id) { return data.warehouseDetails(id); }
+
     @GetMapping("/movements")
     public List<Map<String, Object>> movements() {
         return data.stockMovements();

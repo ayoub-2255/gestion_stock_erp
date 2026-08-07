@@ -242,9 +242,11 @@ public class PersistentErpService {
     public List<Map<String, Object>> stockMovements() {
         return jdbc.queryForList("""
                 SELECT sm.id, sm.type, COALESCE(p.designation, sm.produit) AS produit, sm.quantite,
-                       sm.movement_date AS date, sm.utilisateur, sm.product_id AS "productId"
+                       sm.movement_date AS date, sm.utilisateur, sm.product_id AS "productId",
+                       sm.warehouse_id AS "warehouseId", w.nom AS "warehouseName"
                 FROM stock_movements sm
                 LEFT JOIN products p ON p.id = sm.product_id
+                LEFT JOIN warehouses w ON w.id = sm.warehouse_id
                 ORDER BY sm.movement_date DESC, sm.id DESC
                 """);
     }
@@ -252,6 +254,7 @@ public class PersistentErpService {
     @Transactional
     public Map<String, Object> addStockMovement(StockMovementRequest movement) {
         var productId = movement.productId();
+        var warehouseId = requiredWarehouse(movement.warehouseId());
         var quantite = decimal(movement.quantite());
         var type = textOrDefault(movement.type(), "ENTREE").toUpperCase();
         if (quantite.compareTo(BigDecimal.ZERO) <= 0) {
@@ -259,16 +262,18 @@ public class PersistentErpService {
         }
         if (productId != null) {
             if (type.equals("SORTIE")) {
-                ensureEnoughStock(productId, quantite);
+                ensureEnoughWarehouseStock(warehouseId, productId, quantite);
             }
             var delta = type.equals("SORTIE") ? quantite.negate() : quantite;
+            if (delta.signum() > 0) ensureWarehouseCapacity(warehouseId, delta);
             jdbc.update("UPDATE products SET stock_actuel = stock_actuel + ? WHERE id = ?", delta, productId);
+            changeWarehouseStock(warehouseId, productId, delta);
         }
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var ps = connection.prepareStatement("""
-                    INSERT INTO stock_movements(type, product_id, produit, quantite, movement_date, utilisateur)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO stock_movements(type, product_id, produit, quantite, movement_date, utilisateur, warehouse_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, new String[]{"id"});
             ps.setString(1, type);
             if (productId == null) ps.setObject(2, null); else ps.setLong(2, productId);
@@ -276,11 +281,12 @@ public class PersistentErpService {
             ps.setBigDecimal(4, quantite);
             ps.setDate(5, Date.valueOf(LocalDate.now()));
             ps.setString(6, textOrDefault(movement.utilisateur(), "Administrateur ERP"));
+            ps.setLong(7, warehouseId);
             return ps;
         }, keyHolder);
         var id = generatedId(keyHolder);
         audit("CREATE", "stock_movements", id);
-        return jdbc.queryForMap("SELECT id, type, produit, quantite, movement_date AS date FROM stock_movements WHERE id = ?", id);
+        return jdbc.queryForMap("SELECT id, type, produit, quantite, movement_date AS date, warehouse_id AS \"warehouseId\" FROM stock_movements WHERE id = ?", id);
     }
 
     public List<Map<String, Object>> alerts() {
@@ -296,8 +302,10 @@ public class PersistentErpService {
 
     public List<Map<String, Object>> warehouses() {
         return jdbc.queryForList("""
-                SELECT id, nom, adresse, capacite
-                FROM warehouses
+                SELECT w.id, w.nom, w.adresse, w.capacite, COALESCE(SUM(ws.quantity),0) AS "usedCapacity",
+                       w.capacite-COALESCE(SUM(ws.quantity),0) AS "remainingCapacity", COUNT(ws.product_id) AS "productCount"
+                FROM warehouses w LEFT JOIN warehouse_stocks ws ON ws.warehouse_id=w.id
+                GROUP BY w.id
                 ORDER BY nom
                 """);
     }
@@ -334,7 +342,13 @@ public class PersistentErpService {
     }
 
     public Map<String, Object> warehouseById(long id) {
-        return jdbc.queryForMap("SELECT id, nom, adresse, capacite FROM warehouses WHERE id = ?", id);
+        return jdbc.queryForMap("SELECT w.id,w.nom,w.adresse,w.capacite,COALESCE(SUM(ws.quantity),0) AS \"usedCapacity\",w.capacite-COALESCE(SUM(ws.quantity),0) AS \"remainingCapacity\",COUNT(ws.product_id) AS \"productCount\" FROM warehouses w LEFT JOIN warehouse_stocks ws ON ws.warehouse_id=w.id WHERE w.id=? GROUP BY w.id", id);
+    }
+
+    public Map<String,Object> warehouseDetails(long id) {
+        var detail=new java.util.LinkedHashMap<>(warehouseById(id));
+        detail.put("stocks",jdbc.queryForList("SELECT ws.product_id AS \"productId\",p.reference,p.designation,ws.quantity FROM warehouse_stocks ws JOIN products p ON p.id=ws.product_id WHERE ws.warehouse_id=? AND ws.quantity>0 ORDER BY p.designation",id));
+        return detail;
     }
 
     public List<Map<String, Object>> clients() {
@@ -509,6 +523,8 @@ public class PersistentErpService {
         return updateOrderStatus("sales_orders", "client", id, request.statut());
     }
 
+    @Transactional public List<Map<String,Object>> updateSalesStatus(BulkStatusUpdateRequest request) { return request.ids().stream().map(id -> updateSaleStatus(id,new StatusUpdateRequest(request.statut()))).toList(); }
+
     public List<Map<String, Object>> purchases() {
         return ordersWithLines("purchase_orders", "purchase_order_lines", "fournisseur");
     }
@@ -527,6 +543,8 @@ public class PersistentErpService {
     public Map<String, Object> updatePurchaseStatus(long id, StatusUpdateRequest request) {
         return updateOrderStatus("purchase_orders", "fournisseur", id, request.statut());
     }
+
+    @Transactional public List<Map<String,Object>> updatePurchasesStatus(BulkStatusUpdateRequest request) { return request.ids().stream().map(id -> updatePurchaseStatus(id,new StatusUpdateRequest(request.statut()))).toList(); }
 
     public List<Map<String, Object>> payments() {
         return jdbc.queryForList("""
@@ -750,7 +768,7 @@ public class PersistentErpService {
 
     private List<Map<String, Object>> ordersWithLines(String table, String lineTable, String partnerColumn) {
         var orders = jdbc.queryForList("""
-                SELECT id, numero, %s, statut, total, order_date AS date, stock_applied AS "stockApplied"
+                SELECT id, numero, %s, statut, total, order_date AS date, stock_applied AS "stockApplied", warehouse_id AS "warehouseId"
                 FROM %s
                 ORDER BY order_date DESC, id DESC
                 """.formatted(partnerColumn, table));
@@ -767,14 +785,15 @@ public class PersistentErpService {
         var keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var ps = connection.prepareStatement("""
-                    INSERT INTO %s(numero, %s, statut, total, order_date, stock_applied)
-                    VALUES (?, ?, ?, ?, ?, FALSE)
+                    INSERT INTO %s(numero, %s, statut, total, order_date, stock_applied, warehouse_id)
+                    VALUES (?, ?, ?, ?, ?, FALSE, ?)
                     """.formatted(table, partnerColumn), new String[]{"id"});
             ps.setString(1, numero);
             ps.setString(2, emptyToNull(partner));
             ps.setString(3, statut);
             ps.setBigDecimal(4, total);
             ps.setDate(5, dateOrToday(payload.date()));
+            ps.setLong(6, requiredWarehouse(payload.warehouseId()));
             return ps;
         }, keyHolder);
         var id = generatedId(keyHolder);
@@ -794,14 +813,14 @@ public class PersistentErpService {
         requireTransition(table, currentStatus, statut);
         jdbc.update("""
                 UPDATE %s
-                SET numero = ?, %s = ?, statut = ?, total = ?, order_date = ?
+                SET numero = ?, %s = ?, statut = ?, total = ?, order_date = ?, warehouse_id = ?
                 WHERE id = ?
                 """.formatted(table, partnerColumn),
                 textOrDefault(payload.numero(), (partnerColumn.equals("client") ? "VTE-" : "ACH-") + id),
                 emptyToNull(text(partnerColumn.equals("client") ? payload.client() : payload.fournisseur())),
                 statut,
                 orderTotal(payload),
-                dateOrToday(payload.date()),
+                dateOrToday(payload.date()), requiredWarehouse(payload.warehouseId()),
                 id);
         if (!alreadyApplied && payload.lignes() != null) {
             replaceOrderLines(lineTable(table), id, payload.lignes());
@@ -832,26 +851,12 @@ public class PersistentErpService {
         requireKnownStatus(workflow, currentStatus);
         requireKnownStatus(workflow, targetStatus);
         if (currentStatus.equals(targetStatus)) return;
-        var allowed = switch (workflow) {
-            case "sales_orders" -> switch (currentStatus) {
-                case "EN_PREPARATION" -> List.of("FACTUREE", "LIVREE");
-                case "FACTUREE" -> List.of("LIVREE");
-                default -> List.<String>of();
-            };
-            case "purchase_orders" -> switch (currentStatus) {
-                case "COMMANDEE" -> List.of("RECEPTIONNEE");
-                case "RECEPTIONNEE" -> List.of("PAYEE");
-                default -> List.<String>of();
-            };
-            case "payments" -> currentStatus.equals("EN_ATTENTE") ? List.of("VALIDE", "REJETE") : List.<String>of();
-            case "shipments" -> switch (currentStatus) {
-                case "EN_PREPARATION" -> List.of("EN_TRANSIT");
-                case "EN_TRANSIT" -> List.of("DOCUMENTS_OK");
-                case "DOCUMENTS_OK" -> List.of("LIVRE");
-                default -> List.<String>of();
-            };
-            default -> List.<String>of();
-        };
+        var allowed = switch (workflow) { // enum controle, retours correctifs autorises
+            case "sales_orders" -> List.of("EN_PREPARATION", "FACTUREE", "LIVREE");
+            case "purchase_orders" -> List.of("COMMANDEE", "RECEPTIONNEE", "PAYEE");
+            case "payments" -> List.of("EN_ATTENTE", "VALIDE", "REJETE");
+            case "shipments" -> List.of("EN_PREPARATION", "EN_TRANSIT", "DOCUMENTS_OK", "LIVRE");
+            default -> List.<String>of(); };
         if (!allowed.contains(targetStatus)) {
             throw new IllegalArgumentException("Transition interdite de " + currentStatus + " vers " + targetStatus);
         }
@@ -886,7 +891,7 @@ public class PersistentErpService {
 
     private Map<String, Object> orderById(String table, String partnerColumn, long id) {
         var order = jdbc.queryForMap("""
-                SELECT id, numero, %s, statut, total, order_date AS date, stock_applied AS "stockApplied"
+                SELECT id, numero, %s, statut, total, order_date AS date, stock_applied AS "stockApplied", warehouse_id AS "warehouseId"
                 FROM %s
                 WHERE id = ?
                 """.formatted(partnerColumn, table), id);
@@ -958,33 +963,36 @@ public class PersistentErpService {
 
     private void applyOrderStockIfNeeded(String table, String partnerColumn, long orderId, String status) {
         var isSale = table.equals("sales_orders");
-        var shouldApply = isSale ? List.of("FACTUREE", "LIVREE").contains(status) : status.equals("RECEPTIONNEE");
-        if (!shouldApply) return;
+        var shouldApply = isSale ? List.of("FACTUREE", "LIVREE").contains(status) : List.of("RECEPTIONNEE", "PAYEE").contains(status);
         var stockApplied = Boolean.TRUE.equals(jdbc.queryForObject("SELECT stock_applied FROM %s WHERE id = ?".formatted(table), Boolean.class, orderId));
-        if (stockApplied) return;
+        if (stockApplied == shouldApply) return;
+        var warehouseId = jdbc.queryForObject("SELECT warehouse_id FROM %s WHERE id=?".formatted(table), Long.class, orderId);
+        warehouseId = requiredWarehouse(warehouseId);
         var lineTable = lineTable(table);
         var lines = jdbc.queryForList("""
                 SELECT product_id AS "productId", designation, quantite
                 FROM %s
                 WHERE order_id = ? AND product_id IS NOT NULL
                 """.formatted(lineTable), orderId);
-        if (isSale) {
+        if (isSale && shouldApply) {
             for (var line : lines) {
-                ensureEnoughStock(((Number) line.get("productId")).longValue(), decimal(line.get("quantite")));
+                ensureEnoughWarehouseStock(warehouseId, ((Number) line.get("productId")).longValue(), decimal(line.get("quantite")));
             }
         }
+        if (!isSale && shouldApply) for (var line:lines) ensureWarehouseCapacity(warehouseId, decimal(line.get("quantite")));
         for (var line : lines) {
             var productId = ((Number) line.get("productId")).longValue();
             var quantity = decimal(line.get("quantite"));
-            var delta = isSale ? quantity.negate() : quantity;
+            var delta = (isSale == shouldApply) ? quantity.negate() : quantity;
             jdbc.update("UPDATE products SET stock_actuel = stock_actuel + ? WHERE id = ?", delta, productId);
+            changeWarehouseStock(warehouseId, productId, delta);
             jdbc.update("""
-                    INSERT INTO stock_movements(type, product_id, produit, quantite, movement_date, utilisateur)
-                    VALUES (?, ?, ?, ?, CURRENT_DATE, ?)
-                    """, isSale ? "SORTIE" : "ENTREE", productId, text(line.get("designation")), quantity, currentActor());
+                    INSERT INTO stock_movements(type, product_id, produit, quantite, movement_date, utilisateur, warehouse_id)
+                    VALUES (?, ?, ?, ?, CURRENT_DATE, ?, ?)
+                    """, (isSale == shouldApply) ? "SORTIE" : "ENTREE", productId, text(line.get("designation")), quantity, currentActor(), warehouseId);
         }
-        jdbc.update("UPDATE %s SET stock_applied = TRUE WHERE id = ?".formatted(table), orderId);
-        audit(isSale ? "SALE_STOCK_APPLIED" : "PURCHASE_STOCK_APPLIED", table, orderId);
+        jdbc.update("UPDATE %s SET stock_applied = ? WHERE id = ?".formatted(table), shouldApply, orderId);
+        audit(shouldApply ? (isSale ? "SALE_STOCK_APPLIED" : "PURCHASE_STOCK_APPLIED") : "STOCK_REVERSED", table, orderId);
     }
 
     private void ensureEnoughStock(long productId, BigDecimal quantity) {
@@ -992,6 +1000,28 @@ public class PersistentErpService {
         if (available == null || available.compareTo(quantity) < 0) {
             var designation = jdbc.queryForObject("SELECT designation FROM products WHERE id = ?", String.class, productId);
             throw new IllegalArgumentException("Stock insuffisant pour " + designation + " (disponible: " + (available == null ? BigDecimal.ZERO : available) + ")");
+        }
+    }
+
+    private long requiredWarehouse(Long warehouseId) {
+        Long id=warehouseId;
+        if(id==null) id=jdbc.queryForObject("SELECT id FROM warehouses ORDER BY CASE WHEN nom='Depot principal' THEN 0 ELSE 1 END, id LIMIT 1",Long.class);
+        if(id==null || jdbc.queryForObject("SELECT COUNT(*) FROM warehouses WHERE id=?",Integer.class,id)==0) throw new IllegalArgumentException("Un depot valide est obligatoire");
+        return id;
+    }
+    private void ensureWarehouseCapacity(long warehouseId, BigDecimal incoming) {
+        var row=jdbc.queryForMap("SELECT capacite,COALESCE((SELECT SUM(quantity) FROM warehouse_stocks WHERE warehouse_id=?),0) AS used FROM warehouses WHERE id=? FOR UPDATE",warehouseId,warehouseId);
+        var capacity=decimal(row.get("capacite")); var used=decimal(row.get("used"));
+        if(capacity.compareTo(BigDecimal.ZERO)>0 && used.add(incoming).compareTo(capacity)>0) throw new IllegalArgumentException("Capacite insuffisante dans ce depot");
+    }
+    private void ensureEnoughWarehouseStock(long warehouseId,long productId,BigDecimal quantity) {
+        var available=jdbc.queryForObject("SELECT COALESCE(quantity,0) FROM warehouse_stocks WHERE warehouse_id=? AND product_id=?",BigDecimal.class,warehouseId,productId);
+        if(available==null||available.compareTo(quantity)<0) throw new IllegalArgumentException("Stock insuffisant dans le depot selectionne");
+    }
+    private void changeWarehouseStock(long warehouseId,long productId,BigDecimal delta) {
+        if(jdbc.update("UPDATE warehouse_stocks SET quantity=quantity+? WHERE warehouse_id=? AND product_id=?",delta,warehouseId,productId)==0){
+            try { jdbc.update("INSERT INTO warehouse_stocks(warehouse_id,product_id,quantity) VALUES (?,?,?)",warehouseId,productId,delta); }
+            catch(DataIntegrityViolationException ignored){ jdbc.update("UPDATE warehouse_stocks SET quantity=quantity+? WHERE warehouse_id=? AND product_id=?",delta,warehouseId,productId); }
         }
     }
 
@@ -1117,7 +1147,7 @@ public class PersistentErpService {
                                  BigDecimal prixVente, String fournisseurPrincipal) {}
 
     public record StockMovementRequest(String type, Long productId, String produit, BigDecimal quantite,
-                                       String utilisateur) {}
+                                       String utilisateur, Long warehouseId) {}
 
     public record WarehouseRequest(String nom, String adresse, BigDecimal capacite) {}
 
@@ -1128,7 +1158,9 @@ public class PersistentErpService {
                                   String adresse, String telephone, String email, String pays, String ville) {}
 
     public record OrderRequest(String numero, String client, String fournisseur, String statut, BigDecimal total,
-                               String date, List<OrderLineRequest> lignes) {}
+                               String date, List<OrderLineRequest> lignes, Long warehouseId) {
+        public OrderRequest(String numero,String client,String fournisseur,String statut,BigDecimal total,String date,List<OrderLineRequest> lignes){this(numero,client,fournisseur,statut,total,date,lignes,null);}
+    }
 
     public record OrderLineRequest(Long productId, String designation, BigDecimal quantite, BigDecimal prixUnitaire,
                                    BigDecimal remise, BigDecimal tva) {}
@@ -1139,4 +1171,5 @@ public class PersistentErpService {
     public record ShipmentRequest(String reference, String mode, String port, String statut, String eta) {}
 
     public record StatusUpdateRequest(@NotBlank String statut) {}
+    public record BulkStatusUpdateRequest(List<Long> ids, @NotBlank String statut) { public BulkStatusUpdateRequest { if(ids==null||ids.isEmpty()) throw new IllegalArgumentException("Selection vide"); if(ids.size()>100) throw new IllegalArgumentException("Maximum 100 operations"); } }
 }

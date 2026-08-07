@@ -113,7 +113,7 @@ public class ReportsController {
         return new Query(select+from+(conditions.isEmpty()?"":" WHERE "+String.join(" AND ",conditions))+group+order,args);
     }
     private void dateConditions(List<String> conditions,List<Object> args,String column,ReportFilter f){if(notBlank(f.dateFrom())){conditions.add(column+">=?");args.add(LocalDate.parse(f.dateFrom()));}if(notBlank(f.dateTo())){conditions.add(column+"<=?");args.add(LocalDate.parse(f.dateTo()));}}
-    private void textCondition(List<String> conditions,List<Object> args,String column,String value){if(notBlank(value)){conditions.add("upper("+column+")=upper(?)");args.add(value.trim());}}
+    private void textCondition(List<String> conditions,List<Object> args,String column,String value){if(notBlank(value)){var values=Arrays.stream(value.split(",")).map(String::trim).filter(v->!v.isBlank()).toList();if(values.size()==1){conditions.add("upper("+column+")=upper(?)");args.add(values.getFirst());}else if(!values.isEmpty()){conditions.add("upper("+column+") IN ("+String.join(",",java.util.Collections.nCopies(values.size(),"upper(?)"))+")");args.addAll(values);}}}
 
     private List<Column> columns(String type){return switch(type){
         case "stock"->List.of(new Column("reference","Reference",16),new Column("designation","Designation",30),new Column("categorie","Categorie",16),new Column("stock_actuel","Stock",10),new Column("stock_minimum","Minimum",10),new Column("prix_achat","Achat",12),new Column("prix_vente","Vente",12));

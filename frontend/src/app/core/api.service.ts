@@ -52,6 +52,7 @@ export interface Warehouse {
   nom: string;
   adresse?: string | null;
   capacite: number;
+  usedCapacity?: number; remainingCapacity?: number; productCount?: number;
 }
 
 export interface StockMovement {
@@ -62,6 +63,7 @@ export interface StockMovement {
   date: string;
   utilisateur?: string | null;
   productId?: number | null;
+  warehouseId?: number | null; warehouseName?: string | null;
 }
 
 export interface StockAlert {
@@ -83,6 +85,7 @@ export interface Order {
   date: string;
   stockApplied?: boolean;
   lignes?: OrderLine[];
+  warehouseId?: number | null;
 }
 
 export interface OrderLine {
@@ -208,6 +211,7 @@ export interface StockMovementRequest {
   produit?: string | null;
   quantite?: number | null;
   utilisateur?: string | null;
+  warehouseId?: number | null;
 }
 
 export interface OrderRequest {
@@ -218,6 +222,7 @@ export interface OrderRequest {
   total?: number | null;
   date?: string | null;
   lignes?: OrderLineRequest[];
+  warehouseId?: number | null;
 }
 
 export interface OrderLineRequest {
@@ -277,7 +282,7 @@ export class ApiService {
   constructor(private http: HttpClient) {}
 
   health() { return this.http.get<ApiHealth>('/api/v1/system/health'); }
-  pagedList<T>(resource: 'products'|'clients'|'suppliers'|'sales'|'purchases'|'payments'|'users'|'movements'|'warehouses'|'shipments'|'alerts', filters: {page?:number;size?:number;search?:string;sort?:string;categoryId?:number|null;lowStock?:boolean}={}) { let params=new HttpParams();Object.entries(filters).forEach(([k,v])=>{if(v!==undefined&&v!==''&&v!==null)params=params.set(k,String(v));});return this.http.get<PageResponse<T>>(`/api/v1/pages/${resource}`,{params}); }
+  pagedList<T>(resource: 'categories'|'products'|'clients'|'suppliers'|'sales'|'purchases'|'payments'|'users'|'movements'|'warehouses'|'shipments'|'alerts', filters: Record<string, string|number|boolean|null|undefined>={}) { let params=new HttpParams();Object.entries(filters).forEach(([k,v])=>{if(v!==undefined&&v!==''&&v!==null)params=params.set(k,String(v));});return this.http.get<PageResponse<T>>(`/api/v1/pages/${resource}`,{params}); }
   dashboard() { return this.http.get<DashboardData>('/api/v1/dashboard'); }
 
   categories() { return this.http.get<Category[]>('/api/v1/catalog/categories'); }
@@ -308,10 +313,12 @@ export class ApiService {
   addSale(sale: OrderRequest) { return this.http.post<Order>('/api/v1/sales', sale); }
   updateSale(id: number, sale: OrderRequest) { return this.http.put<Order>(`/api/v1/sales/${id}`, sale); }
   updateSaleStatus(id: number, statut: string) { return this.http.patch<Order>(`/api/v1/sales/${id}/status`, { statut }); }
+  updateSalesStatus(ids:number[],statut:string){return this.http.patch<Order[]>('/api/v1/sales/status',{ids,statut});}
   purchases() { return this.http.get<Order[]>('/api/v1/purchases'); }
   addPurchase(purchase: OrderRequest) { return this.http.post<Order>('/api/v1/purchases', purchase); }
   updatePurchase(id: number, purchase: OrderRequest) { return this.http.put<Order>(`/api/v1/purchases/${id}`, purchase); }
   updatePurchaseStatus(id: number, statut: string) { return this.http.patch<Order>(`/api/v1/purchases/${id}/status`, { statut }); }
+  updatePurchasesStatus(ids:number[],statut:string){return this.http.patch<Order[]>('/api/v1/purchases/status',{ids,statut});}
   payments() { return this.http.get<Payment[]>('/api/v1/finance/payments'); }
   addPayment(payment: PaymentRequest) { return this.http.post<Payment>('/api/v1/finance/payments', payment); }
   updatePayment(id: number, payment: PaymentRequest) { return this.http.put<Payment>(`/api/v1/finance/payments/${id}`, payment); }
@@ -326,6 +333,7 @@ export class ApiService {
   addClient(client: ClientRequest) { return this.http.post<Client>('/api/v1/partners/clients', client); }
   updateClient(id: number, client: ClientRequest) { return this.http.put<Client>(`/api/v1/partners/clients/${id}`, client); }
   suppliers() { return this.http.get<Supplier[]>('/api/v1/partners/suppliers'); }
+  warehouseDetails(id:number){return this.http.get<Warehouse & {stocks:Array<{productId:number;reference:string;designation:string;quantity:number}>}>(`/api/v1/inventory/warehouses/${id}`);}
   supplierDetails(id: number) { return this.http.get<Supplier & { totalAchats: number; dernieresCommandes: Order[] }>(`/api/v1/partners/suppliers/${id}`); }
   addSupplier(supplier: SupplierRequest) { return this.http.post<Supplier>('/api/v1/partners/suppliers', supplier); }
   updateSupplier(id: number, supplier: SupplierRequest) { return this.http.put<Supplier>(`/api/v1/partners/suppliers/${id}`, supplier); }

@@ -10,20 +10,20 @@ import { ErpModalComponent } from './erp-modal.component';
   standalone: true,
   imports: [CommonModule, ReactiveFormsModule, ErpModalComponent],
   template: `
-    <app-erp-modal title="Personnaliser l'export" kicker="Rapports" size="md" (closeRequested)="close()">
+    <app-erp-modal [title]="'Personnaliser l’export ' + moduleLabel" kicker="Rapports" size="md" (closeRequested)="close()">
       <form class="grid gap-4 md:grid-cols-2" [formGroup]="form" (ngSubmit)="download()">
         <div class="erp-alert-danger md:col-span-2" *ngIf="error">{{ error }}</div>
-        <label><span class="erp-label">Format</span><select class="erp-select" formControlName="format"><option value="xlsx">Excel</option><option value="pdf">PDF</option></select></label>
+        <label><span class="erp-label">Format</span><select class="erp-select" formControlName="format"><option value="xlsx">Excel</option><option value="csv">CSV</option><option value="pdf">PDF</option></select></label>
         <label class="md:col-span-2"><span class="erp-label">Titre du document</span><input class="erp-input" maxlength="120" formControlName="title"></label>
 
-        <ng-container *ngIf="type !== 'stock'">
+        <ng-container>
           <label><span class="erp-label">Date de début</span><input class="erp-input" type="date" formControlName="dateFrom"></label>
           <label><span class="erp-label">Date de fin</span><input class="erp-input" type="date" formControlName="dateTo"></label>
         </ng-container>
 
-        <label *ngIf="partners.length"><span class="erp-label">{{ partnerLabel }}</span><select class="erp-select" formControlName="partner"><option value="">Tous</option><option *ngFor="let item of partners" [value]="item">{{ item }}</option></select></label>
+        <label *ngIf="partners.length"><span class="erp-label">{{ partnerLabel }}</span><select multiple class="erp-select min-h-24" formControlName="partner"><option *ngFor="let item of partners" [value]="item">{{ item }}</option></select></label>
         <label *ngIf="categories.length"><span class="erp-label">Catégorie</span><select class="erp-select" formControlName="categoryId"><option [ngValue]="null">Toutes</option><option *ngFor="let item of categories" [ngValue]="item.id">{{ item.nom }}</option></select></label>
-        <label *ngIf="statuses.length"><span class="erp-label">Statut</span><select class="erp-select" formControlName="status"><option value="">Tous</option><option *ngFor="let item of statuses" [value]="item.value">{{ item.label }}</option></select></label>
+        <label *ngIf="statuses.length"><span class="erp-label">Statut</span><select multiple class="erp-select min-h-24" formControlName="status"><option *ngFor="let item of statuses" [value]="item.value">{{ item.label }}</option></select></label>
         <label *ngIf="type === 'payments'"><span class="erp-label">Type</span><select class="erp-select" formControlName="paymentType"><option value="">Tous</option><option value="ENCAISSEMENT">Encaissement</option><option value="DECAISSEMENT">Décaissement</option></select></label>
         <label class="flex items-center gap-2 md:col-span-2" *ngIf="type === 'stock'"><input type="checkbox" formControlName="lowStock"> Uniquement les produits sous seuil</label>
 
@@ -44,8 +44,8 @@ export class ReportExportDialogComponent implements OnInit {
   loading = false;
   error = '';
   form = this.fb.group({
-    format: ['xlsx' as 'xlsx' | 'pdf', Validators.required], title: ['', [Validators.required, Validators.maxLength(120)]],
-    dateFrom: [''], dateTo: [''], partner: [''], categoryId: [null as number | null], status: [''], paymentType: [''], lowStock: [false]
+    format: ['xlsx' as 'csv' | 'xlsx' | 'pdf', Validators.required], title: ['', [Validators.required, Validators.maxLength(120)]],
+    dateFrom: [''], dateTo: [''], partner: [[] as string[]], categoryId: [null as number | null], status: [[] as string[]], paymentType: [''], lowStock: [false]
   });
 
   constructor(private fb: FormBuilder, private api: ApiService) {}
@@ -64,14 +64,15 @@ export class ReportExportDialogComponent implements OnInit {
   }
 
   get invalidPeriod() { const v=this.form.getRawValue(); return !!v.dateFrom && !!v.dateTo && v.dateFrom > v.dateTo; }
+  get moduleLabel(){return ({stock:'du stock',sales:'des ventes',purchases:'des achats',payments:'des paiements'} as const)[this.type];}
   close() { if (!this.loading) this.closed.emit(); }
 
   download() {
     if (this.form.invalid || this.invalidPeriod) return;
     const value = this.form.getRawValue();
     const filters: ReportFilters = {
-      dateFrom: value.dateFrom || undefined, dateTo: value.dateTo || undefined, partner: value.partner || undefined,
-      categoryId: value.categoryId ?? undefined, status: value.status || undefined, paymentType: value.paymentType || undefined,
+      dateFrom: value.dateFrom || undefined, dateTo: value.dateTo || undefined, partner: value.partner?.join(',') || undefined,
+      categoryId: value.categoryId ?? undefined, status: value.status?.join(',') || undefined, paymentType: value.paymentType || undefined,
       lowStock: !!value.lowStock, title: value.title || undefined
     };
     this.loading = true; this.error = '';

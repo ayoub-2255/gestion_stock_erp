@@ -103,6 +103,16 @@ CREATE TABLE IF NOT EXISTS warehouses (
   capacite NUMERIC(14,2)
 );
 
+-- Quantites reellement disponibles par produit et par depot.  Le stock global
+-- du produit reste une projection utile aux anciens ecrans et aux alertes.
+CREATE TABLE IF NOT EXISTS warehouse_stocks (
+  warehouse_id BIGINT NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+  product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  quantity NUMERIC(14,2) NOT NULL DEFAULT 0,
+  PRIMARY KEY (warehouse_id, product_id),
+  CHECK (quantity >= 0)
+);
+
 CREATE TABLE IF NOT EXISTS stock_movements (
   id BIGSERIAL PRIMARY KEY,
   type VARCHAR(40) NOT NULL,
@@ -112,6 +122,8 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   movement_date DATE NOT NULL DEFAULT CURRENT_DATE,
   utilisateur VARCHAR(160)
 );
+
+ALTER TABLE stock_movements ADD COLUMN IF NOT EXISTS warehouse_id BIGINT REFERENCES warehouses(id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS clients (
   id BIGSERIAL PRIMARY KEY,
@@ -151,6 +163,7 @@ CREATE TABLE IF NOT EXISTS sales_orders (
   order_date DATE NOT NULL DEFAULT CURRENT_DATE,
   stock_applied BOOLEAN NOT NULL DEFAULT FALSE
 );
+ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS warehouse_id BIGINT REFERENCES warehouses(id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS purchase_orders (
   id BIGSERIAL PRIMARY KEY,
@@ -161,6 +174,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
   order_date DATE NOT NULL DEFAULT CURRENT_DATE,
   stock_applied BOOLEAN NOT NULL DEFAULT FALSE
 );
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS warehouse_id BIGINT REFERENCES warehouses(id) ON DELETE SET NULL;
 
 ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS stock_applied BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS stock_applied BOOLEAN NOT NULL DEFAULT FALSE;
@@ -244,6 +258,20 @@ INSERT INTO warehouses(nom, adresse, capacite)
 SELECT 'Depot sanitaire', 'Casablanca', 2500
 WHERE NOT EXISTS (SELECT 1 FROM warehouses WHERE nom = 'Depot sanitaire');
 
+-- Migration idempotente des stocks historiques vers le depot principal.
+INSERT INTO warehouse_stocks(warehouse_id, product_id, quantity)
+SELECT w.id, p.id, p.stock_actuel
+FROM warehouses w CROSS JOIN products p
+WHERE w.nom = 'Depot principal' AND p.stock_actuel > 0
+ON CONFLICT (warehouse_id, product_id) DO NOTHING;
+
+UPDATE stock_movements SET warehouse_id = (SELECT id FROM warehouses WHERE nom = 'Depot principal' LIMIT 1)
+WHERE warehouse_id IS NULL;
+UPDATE sales_orders SET warehouse_id = (SELECT id FROM warehouses WHERE nom = 'Depot principal' LIMIT 1)
+WHERE warehouse_id IS NULL;
+UPDATE purchase_orders SET warehouse_id = (SELECT id FROM warehouses WHERE nom = 'Depot principal' LIMIT 1)
+WHERE warehouse_id IS NULL;
+
 INSERT INTO products(reference, designation, category_id, brand_id, unit_id, stock_actuel, stock_minimum, prix_achat, prix_vente)
 SELECT 'PVC-TUBE-110', 'Tube PVC evacuation 110mm', c.id, b.id, u.id, 42, 20, 35, 58
 FROM categories c, brands b, units u
@@ -315,3 +343,9 @@ WHERE NOT EXISTS (SELECT 1 FROM shipments WHERE reference = 'IMP-2026-CN-001');
 INSERT INTO shipments(reference, mode, port, statut, eta)
 SELECT 'EXP-2026-EU-004', 'TERRESTRE', 'Algeciras', 'DOCUMENTS_OK', CURRENT_DATE + 3
 WHERE NOT EXISTS (SELECT 1 FROM shipments WHERE reference = 'EXP-2026-EU-004');
+
+INSERT INTO warehouse_stocks(warehouse_id, product_id, quantity)
+SELECT w.id, p.id, p.stock_actuel
+FROM warehouses w CROSS JOIN products p
+WHERE w.nom = 'Depot principal' AND p.stock_actuel > 0
+ON CONFLICT (warehouse_id, product_id) DO NOTHING;

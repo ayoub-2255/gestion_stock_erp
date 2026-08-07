@@ -63,25 +63,8 @@ export function displayLabel(value: string | null | undefined): string {
 }
 
 export function nextStatusOptions(workflow: OperationWorkflow, currentStatus: string): DisplayOption[] {
-  const targets: Record<OperationWorkflow, Record<string, string[]>> = {
-    sales: {
-      EN_PREPARATION: ['FACTUREE', 'LIVREE'],
-      FACTUREE: ['LIVREE']
-    },
-    purchases: {
-      COMMANDEE: ['RECEPTIONNEE'],
-      RECEPTIONNEE: ['PAYEE']
-    },
-    payments: {
-      EN_ATTENTE: ['VALIDE', 'REJETE']
-    },
-    shipments: {
-      EN_PREPARATION: ['EN_TRANSIT'],
-      EN_TRANSIT: ['DOCUMENTS_OK'],
-      DOCUMENTS_OK: ['LIVRE']
-    }
-  };
-  return (targets[workflow][currentStatus] ?? []).map(value => ({ value, label: displayLabel(value) }));
+  const all: Record<OperationWorkflow, DisplayOption[]> = { sales: saleStatusOptions, purchases: purchaseStatusOptions, payments: paymentStatusOptions, shipments: shipmentStatusOptions };
+  return all[workflow].filter(option => option.value !== currentStatus);
 }
 
 export function statusTone(value: string | null | undefined): string {

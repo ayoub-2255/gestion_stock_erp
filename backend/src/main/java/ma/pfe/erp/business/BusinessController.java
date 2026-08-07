@@ -35,6 +35,7 @@ public class BusinessController {
     public Map<String, Object> updateSaleStatus(@PathVariable long id, @Valid @RequestBody PersistentErpService.StatusUpdateRequest request) {
         return data.updateSaleStatus(id, request);
     }
+    @PatchMapping("/sales/status") public List<Map<String,Object>> updateSalesStatus(@Valid @RequestBody PersistentErpService.BulkStatusUpdateRequest request){return data.updateSalesStatus(request);}
 
     @GetMapping("/purchases")
     public List<Map<String, Object>> purchases() {
@@ -55,6 +56,7 @@ public class BusinessController {
     public Map<String, Object> updatePurchaseStatus(@PathVariable long id, @Valid @RequestBody PersistentErpService.StatusUpdateRequest request) {
         return data.updatePurchaseStatus(id, request);
     }
+    @PatchMapping("/purchases/status") public List<Map<String,Object>> updatePurchasesStatus(@Valid @RequestBody PersistentErpService.BulkStatusUpdateRequest request){return data.updatePurchasesStatus(request);}
 
     @GetMapping("/finance/payments")
     public List<Map<String, Object>> payments() {
