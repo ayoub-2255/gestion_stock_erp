@@ -41,6 +41,9 @@ class SecurityConfigTest {
     @MockBean
     private JdbcTemplate jdbc;
 
+    @MockBean
+    private RoleService roleService;
+
     @Test
     void protectedEndpointRejectsMissingToken() throws Exception {
         mockMvc.perform(get("/api/v1/dashboard"))
@@ -50,6 +53,7 @@ class SecurityConfigTest {
     @Test
     void protectedEndpointAcceptsValidToken() throws Exception {
         when(data.dashboard()).thenReturn(Map.of("totalProduits", 0));
+        when(roleService.session("admin@erp.local")).thenReturn(new RoleService.SessionUser(1,"Admin","admin@erp.local","ADMINISTRATEUR","Administrateur",List.of("DASHBOARD_VIEW"),false));
         var token = tokenService.issueToken("admin@erp.local", List.of("ADMINISTRATEUR"));
 
         mockMvc.perform(get("/api/v1/dashboard")

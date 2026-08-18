@@ -110,8 +110,8 @@ export class DashboardComponent implements OnInit {
   exportType:ReportType|null=null;
 
   constructor(private api: ApiService,private auth:AuthService) {}
-  get canExportStock(){return this.auth.hasRole('ADMINISTRATEUR','RESPONSABLE_STOCK');}
-  get canExportSales(){return this.auth.hasRole('ADMINISTRATEUR','COMMERCIAL');}
+  get canExportStock(){return this.auth.hasPermission('STOCK_EXPORT');}
+  get canExportSales(){return this.auth.hasPermission('SALES_EXPORT');}
 
   ngOnInit() {
     this.api.categories().subscribe(c=>this.categories=c);

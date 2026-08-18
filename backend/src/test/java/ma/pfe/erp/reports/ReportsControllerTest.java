@@ -44,4 +44,6 @@ class ReportsControllerTest {
         var error=assertThrows(IllegalArgumentException.class,()->controller.xlsxEndpoint("payments","2026-08-01","2026-07-01",null,null,null,null,false,"Paiements"));
         assertTrue(error.getMessage().contains("date de debut"));verifyNoInteractions(jdbc);
     }
+
+    @Test void auditExportAppliesSearchActionAndWholeDayPeriod(){var jdbc=mock(JdbcTemplate.class);when(jdbc.queryForList(anyString(),any(Object[].class))).thenReturn(List.of());var response=new ReportsController(jdbc).auditCsv("admin","UPDATE","2026-08-01","2026-08-12","Audit filtré");assertTrue(response.getHeaders().getFirst("Content-Disposition").contains("audit-filtre.csv"));verify(jdbc).queryForList(argThat((String sql)->sql.contains("created_at>=?")&&sql.contains("created_at<?")&&sql.contains("action")),any(Object[].class));}
 }

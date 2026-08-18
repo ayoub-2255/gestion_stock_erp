@@ -17,16 +17,18 @@ import java.io.IOException;
 @Component
 public class AuthTokenFilter extends OncePerRequestFilter {
     private final AuthTokenService tokenService;
+    private final RoleService roles;
 
-    public AuthTokenFilter(AuthTokenService tokenService) {
+    public AuthTokenFilter(AuthTokenService tokenService,RoleService roles) {
         this.tokenService = tokenService;
+        this.roles=roles;
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         var path = request.getRequestURI();
         return "OPTIONS".equalsIgnoreCase(request.getMethod())
-                || path.startsWith("/api/v1/auth/")
+                || (path.startsWith("/api/v1/auth/") && !path.equals("/api/v1/auth/session"))
                 || path.equals("/api/v1/system/health")
                 || path.equals("/swagger-ui.html")
                 || path.startsWith("/swagger-ui/")
@@ -47,13 +49,14 @@ public class AuthTokenFilter extends OncePerRequestFilter {
         }
         try {
             var principal = tokenService.validate(header.substring(7));
-            var authorities = principal.roles().stream()
+            var session=roles.session(principal.email());
+            var authorities = java.util.stream.Stream.concat(java.util.stream.Stream.of(session.role()),session.permissions().stream())
                     .map(SimpleGrantedAuthority::new)
                     .toList();
             var authentication = new UsernamePasswordAuthenticationToken(principal.email(), null, authorities);
             SecurityContextHolder.getContext().setAuthentication(authentication);
             filterChain.doFilter(request, response);
-        } catch (AuthTokenService.InvalidTokenException ex) {
+        } catch (AuthTokenService.InvalidTokenException | IllegalArgumentException ex) {
             SecurityContextHolder.clearContext();
             unauthorized(response, ex.getMessage());
         }

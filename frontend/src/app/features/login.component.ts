@@ -78,7 +78,7 @@ export class LoginComponent {
     this.error = '';
     const { email, password } = this.form.getRawValue();
     this.auth.login(email!.trim(), password!.trim()).subscribe({
-      next: response => this.router.navigateByUrl(response.mustChangePassword ? '/profil' : '/dashboard'),
+      next: response => this.router.navigateByUrl(response.mustChangePassword ? '/profil' : this.auth.homeUrl()),
       error: err => {
         this.error = this.errorMessage(err, 'Identifiants invalides');
         this.loading = false;

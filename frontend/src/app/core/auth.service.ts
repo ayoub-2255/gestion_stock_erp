@@ -11,8 +11,29 @@ export interface CurrentUser {
   nom: string;
   email: string;
   roles: string[];
+  role?: string;
+  roleLabel?: string;
+  permissions: string[];
   mustChangePassword?: boolean;
 }
+
+const authorizedHomeRoutes: ReadonlyArray<readonly [string, string]> = [
+  ['DASHBOARD_VIEW', '/dashboard'],
+  ['AI_USE', '/ia'],
+  ['AUDIT_VIEW', '/audit'],
+  ['USERS_VIEW', '/utilisateurs'],
+  ['PRODUCTS_VIEW', '/produits'],
+  ['CATEGORIES_VIEW', '/categories'],
+  ['SUPPLIERS_VIEW', '/fournisseurs'],
+  ['CLIENTS_VIEW', '/clients'],
+  ['STOCK_VIEW', '/stock'],
+  ['MOVEMENTS_VIEW', '/mouvements'],
+  ['WAREHOUSES_VIEW', '/depots'],
+  ['SALES_VIEW', '/ventes'],
+  ['PURCHASES_VIEW', '/achats'],
+  ['FINANCE_VIEW', '/finance'],
+  ['SHIPMENTS_VIEW', '/import-export']
+];
 
 export function currentAuthToken(): string | null {
   return readStorageValue(tokenKey) ?? memoryToken;
@@ -27,14 +48,14 @@ export class AuthService {
   constructor(private http: HttpClient, private router: Router) {}
 
   login(email: string, password: string) {
-    return this.http.post<{ token: string; nom: string; email: string; roles: string[]; mustChangePassword: boolean }>('/api/v1/auth/login', { email, password })
+    return this.http.post<AuthSession>('/api/v1/auth/login', { email, password })
       .pipe(tap(response => {
         this.storeSession(response);
       }));
   }
 
   register(nom: string, email: string, password: string) {
-    return this.http.post<{ token: string; nom: string; email: string; roles: string[]; mustChangePassword: boolean }>('/api/v1/auth/register', { nom, email, password })
+    return this.http.post<AuthSession>('/api/v1/auth/register', { nom, email, password })
       .pipe(tap(response => this.storeSession(response)));
   }
 
@@ -63,6 +84,22 @@ export class AuthService {
     return roles.some(role => currentRoles.includes(role));
   }
 
+  hasPermission(...permissions:string[]):boolean{return permissions.some(permission=>(this.currentUser()?.permissions??[]).includes(permission));}
+
+  sessionNeedsRefresh(): boolean {
+    const user = this.currentUser();
+    return this.isLoggedIn() && (!user || !Array.isArray(user.permissions) || !user.role);
+  }
+
+  homeUrl(): string {
+    const user = this.currentUser();
+    if (user?.mustChangePassword) return '/profil';
+    const permissions = user?.permissions ?? [];
+    return authorizedHomeRoutes.find(([permission]) => permissions.includes(permission))?.[1] ?? '/profil';
+  }
+
+  refreshSession(){return this.http.get<AuthSession>('/api/v1/auth/session').pipe(tap(response=>this.storeSession(response)));}
+
   logout(): void {
     memoryToken = null;
     this.memoryUser = null;
@@ -83,11 +120,11 @@ export class AuthService {
     }
   }
 
-  private storeSession(response: { token: string; nom: string; email: string; roles: string[]; mustChangePassword?: boolean }) {
-    const user = { nom: response.nom, email: response.email, roles: response.roles, mustChangePassword: response.mustChangePassword };
-    memoryToken = response.token;
+  private storeSession(response: AuthSession) {
+    const user = { nom: response.nom, email: response.email, roles: response.roles, role:response.role,roleLabel:response.roleLabel,permissions:response.permissions??[], mustChangePassword: response.mustChangePassword };
+    memoryToken = response.token || memoryToken;
     this.memoryUser = user;
-    this.writeStorage(tokenKey, response.token);
+    if(response.token)this.writeStorage(tokenKey, response.token);
     this.writeStorage(userKey, JSON.stringify(user));
     this.userSubject.next(user);
   }
@@ -121,9 +158,12 @@ export class AuthService {
       nom: 'Utilisateur ERP',
       email: 'admin@erp.local',
       roles: ['ADMINISTRATEUR']
+      ,permissions: []
     };
   }
 }
+
+interface AuthSession {token:string|null;nom:string;email:string;roles:string[];role?:string;roleLabel?:string;permissions:string[];mustChangePassword?:boolean;}
 
 function readStorageValue(key: string): string | null {
   try {

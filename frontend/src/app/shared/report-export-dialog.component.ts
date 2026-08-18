@@ -4,11 +4,12 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { merge } from 'rxjs';
 import { ApiService, ReportFilters, ReportType } from '../core/api.service';
 import { ErpModalComponent } from './erp-modal.component';
+import { ErpMultiSelectComponent } from './erp-multi-select.component';
 
 @Component({
   selector: 'app-report-export-dialog',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, ErpModalComponent],
+  imports: [CommonModule, ReactiveFormsModule, ErpModalComponent,ErpMultiSelectComponent],
   template: `
     <app-erp-modal [title]="'Personnaliser l’export ' + moduleLabel" kicker="Rapports" size="md" (closeRequested)="close()">
       <form class="grid gap-4 md:grid-cols-2" [formGroup]="form" (ngSubmit)="download()">
@@ -21,9 +22,9 @@ import { ErpModalComponent } from './erp-modal.component';
           <label><span class="erp-label">Date de fin</span><input class="erp-input" type="date" formControlName="dateTo"></label>
         </ng-container>
 
-        <label *ngIf="partners.length"><span class="erp-label">{{ partnerLabel }}</span><select multiple class="erp-select min-h-24" formControlName="partner"><option *ngFor="let item of partners" [value]="item">{{ item }}</option></select></label>
+        <label *ngIf="partners.length"><span class="erp-label">{{ partnerLabel }}</span><app-erp-multi-select [options]="partnerOptions" [selected]="form.controls.partner.value||[]" placeholder="Tous" (selectedChange)="setMulti('partner',$event)"></app-erp-multi-select></label>
         <label *ngIf="categories.length"><span class="erp-label">Catégorie</span><select class="erp-select" formControlName="categoryId"><option [ngValue]="null">Toutes</option><option *ngFor="let item of categories" [ngValue]="item.id">{{ item.nom }}</option></select></label>
-        <label *ngIf="statuses.length"><span class="erp-label">Statut</span><select multiple class="erp-select min-h-24" formControlName="status"><option *ngFor="let item of statuses" [value]="item.value">{{ item.label }}</option></select></label>
+        <label *ngIf="statuses.length"><span class="erp-label">Statut</span><app-erp-multi-select [options]="statuses" [selected]="form.controls.status.value||[]" placeholder="Tous les statuts" [searchable]="false" (selectedChange)="setMulti('status',$event)"></app-erp-multi-select></label>
         <label *ngIf="type === 'payments'"><span class="erp-label">Type</span><select class="erp-select" formControlName="paymentType"><option value="">Tous</option><option value="ENCAISSEMENT">Encaissement</option><option value="DECAISSEMENT">Décaissement</option></select></label>
         <label class="flex items-center gap-2 md:col-span-2" *ngIf="type === 'stock'"><input type="checkbox" formControlName="lowStock"> Uniquement les produits sous seuil</label>
 
@@ -64,8 +65,10 @@ export class ReportExportDialogComponent implements OnInit {
   }
 
   get invalidPeriod() { const v=this.form.getRawValue(); return !!v.dateFrom && !!v.dateTo && v.dateFrom > v.dateTo; }
-  get moduleLabel(){return ({stock:'du stock',sales:'des ventes',purchases:'des achats',payments:'des paiements'} as const)[this.type];}
+  get partnerOptions(){return this.partners.map(value=>({value,label:value}));}
+  get moduleLabel(){return ({stock:'du stock',sales:'des ventes',purchases:'des achats',payments:'des paiements',audit:'du journal d’audit'} as const)[this.type];}
   close() { if (!this.loading) this.closed.emit(); }
+  setMulti(control:'partner'|'status',values:string[]){this.form.controls[control].setValue(values);this.form.controls[control].markAsDirty();}
 
   download() {
     if (this.form.invalid || this.invalidPeriod) return;
@@ -82,8 +85,8 @@ export class ReportExportDialogComponent implements OnInit {
     });
   }
 
-  private defaultTitle() { return ({stock:'Rapport de stock',sales:'Rapport des ventes',purchases:'Rapport des achats',payments:'Rapport des paiements'} as const)[this.type]; }
-  private autoTitle(){const v=this.form.getRawValue();let title=this.defaultTitle();if(v.partner)title+=` - ${v.partner}`;if(v.categoryId){const category=this.categories.find(c=>c.id===v.categoryId);if(category)title+=` - ${category.nom}`;}if(this.type!=='stock'&&v.dateFrom&&v.dateTo){const start=new Date(`${v.dateFrom}T00:00:00`),end=new Date(`${v.dateTo}T00:00:00`);const sameMonth=start.getFullYear()===end.getFullYear()&&start.getMonth()===end.getMonth();title+=sameMonth?` - ${new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(start)}`:` - ${v.dateFrom} au ${v.dateTo}`;}return title;}
+  private defaultTitle() { return ({stock:'Rapport de stock',sales:'Rapport des ventes',purchases:'Rapport des achats',payments:'Rapport des paiements',audit:'Journal d’audit'} as const)[this.type]; }
+  private autoTitle(){const v=this.form.getRawValue();let title=this.defaultTitle();if(v.partner?.length)title+=` - ${v.partner.join(', ')}`;if(v.categoryId){const category=this.categories.find(c=>c.id===v.categoryId);if(category)title+=` - ${category.nom}`;}if(this.type!=='stock'&&v.dateFrom&&v.dateTo){const start=new Date(`${v.dateFrom}T00:00:00`),end=new Date(`${v.dateTo}T00:00:00`);const sameMonth=start.getFullYear()===end.getFullYear()&&start.getMonth()===end.getMonth();title+=sameMonth?` - ${new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(start)}`:` - ${v.dateFrom} au ${v.dateTo}`;}return title;}
   private iso(value: Date) { return `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`; }
   private filename(header: string | null, format: string) { const match=header?.match(/filename="?([^";]+)"?/i); return match?.[1] || `rapport-${this.type}.${format}`; }
   private save(blob: Blob, filename: string) { const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=filename;link.click();URL.revokeObjectURL(url); }

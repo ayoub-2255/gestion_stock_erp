@@ -65,7 +65,7 @@ export class RegisterComponent {
     this.error = '';
     const value = this.form.getRawValue();
     this.auth.register(value.nom!.trim(), value.email!.trim(), value.password!.trim()).subscribe({
-      next: () => this.router.navigateByUrl('/dashboard'),
+      next: () => this.router.navigateByUrl(this.auth.homeUrl()),
       error: err => {
         this.error = this.errorMessage(err, 'Impossible de creer le compte.');
         this.saving = false;

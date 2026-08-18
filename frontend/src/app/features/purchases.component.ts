@@ -156,7 +156,7 @@ export class PurchasesComponent implements OnInit {
   constructor(private api: ApiService, private fb: FormBuilder, private auth: AuthService) {}
 
   get canWrite() {
-    return this.auth.hasRole('ADMINISTRATEUR');
+    return this.auth.hasPermission('PURCHASES_MANAGE');
   }
 
   ngOnInit() {

@@ -5,7 +5,10 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import ma.pfe.erp.security.AuthTokenService;
+import ma.pfe.erp.security.RoleService;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,13 +23,19 @@ public class AuthController {
     private final JdbcTemplate jdbc;
     private final PasswordEncoder passwordEncoder;
     private final AuthTokenService tokenService;
+    private final RoleService roles;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public AuthController(JdbcTemplate jdbc, PasswordEncoder passwordEncoder, AuthTokenService tokenService) {
+    @Autowired public AuthController(JdbcTemplate jdbc, PasswordEncoder passwordEncoder, AuthTokenService tokenService,RoleService roles) {
         this.jdbc = jdbc;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
+        this.roles=roles;
     }
+    public AuthController(JdbcTemplate jdbc,PasswordEncoder passwordEncoder,AuthTokenService tokenService){this(jdbc,passwordEncoder,tokenService,null);}
+
+    @GetMapping("/session")
+    public AuthResponse session(){return authResponse(roles.session(SecurityContextHolder.getContext().getAuthentication().getName()),null);}
 
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest request) {
@@ -110,10 +119,10 @@ public class AuthController {
     }
 
     private AuthResponse authResponse(UserAccount user) {
-        var email = user.email();
-        var roles = roles(user.role());
-        return new AuthResponse(tokenService.issueToken(email, roles), user.nom(), email, roles, user.mustChangePassword());
+        var token=tokenService.issueToken(user.email(),List.of(user.role()));if(roles==null)return new AuthResponse(token,user.nom(),user.email(),List.of(user.role()),user.role(),user.role(),List.of(),user.mustChangePassword());return authResponse(roles.session(user.email()),token);
     }
+
+    private AuthResponse authResponse(RoleService.SessionUser user,String token){return new AuthResponse(token,user.nom(),user.email(),List.of(user.role()),user.role(),user.roleLabel(),user.permissions(),user.mustChangePassword());}
 
     private UserAccount mapUser(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
         return new UserAccount(
@@ -153,10 +162,6 @@ public class AuthController {
                 """, email.toLowerCase(), status, email.toLowerCase());
     }
 
-    private List<String> roles(String role) {
-        return List.of(role.split(","));
-    }
-
     private String resetToken() {
         var bytes = new byte[16];
         secureRandom.nextBytes(bytes);
@@ -191,7 +196,7 @@ public class AuthController {
         }
     }
 
-    public record AuthResponse(String token, String nom, String email, List<String> roles, boolean mustChangePassword) {}
+    public record AuthResponse(String token, String nom, String email, List<String> roles,String role,String roleLabel,List<String> permissions, boolean mustChangePassword) {}
     public record ResetResponse(String message, String resetToken) {}
     private record UserAccount(long id, String nom, String email, String passwordHash, String role, boolean actif, boolean mustChangePassword) {}
 }

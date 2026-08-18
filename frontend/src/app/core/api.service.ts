@@ -7,8 +7,8 @@ export interface ApiHealth {
   timestamp?: string;
 }
 export interface PageResponse<T> { content: T[]; page: number; size: number; totalElements: number; totalPages: number; }
-export type ReportType = 'stock' | 'sales' | 'purchases' | 'payments';
-export interface ReportFilters { dateFrom?:string;dateTo?:string;partner?:string;categoryId?:number;status?:string;paymentType?:string;lowStock?:boolean;title?:string; }
+export type ReportType = 'stock' | 'sales' | 'purchases' | 'payments' | 'audit';
+export interface ReportFilters { dateFrom?:string;dateTo?:string;partner?:string;categoryId?:number;status?:string;paymentType?:string;lowStock?:boolean;title?:string;search?:string;action?:string;from?:string;to?:string; }
 
 export interface Category {
   id: number;
@@ -155,13 +155,16 @@ export interface UserAccount {
   id: number;
   nom: string;
   email: string;
-  role: 'ADMINISTRATEUR' | 'COMMERCIAL' | 'RESPONSABLE_STOCK';
+  role: string;
   actif: boolean;
   lastLoginAt?: string | null;
   createdAt?: string;
   mustChangePassword?: boolean;
   photoPath?: string | null;
 }
+
+export interface Role { code:string;nom:string;protectedRole:boolean;userCount:number;permissions:string[]; }
+export interface PermissionDefinition { code:string;module:string;label:string;level:'VIEW'|'MANAGE'|'EXPORT'; }
 
 export interface Profile { id: number; nom: string; email: string; role: string; photoPath?: string | null; mustChangePassword: boolean; }
 
@@ -340,11 +343,17 @@ export class ApiService {
 
   ai(question: string) { return this.http.post<{ answer: string; provider?: string }>('/api/v1/ai/chat', { question }); }
   auditEvents(filters: {page?:number;size?:number;search?:string;action?:string;actor?:string;from?:string;to?:string}={}) { let params=new HttpParams();Object.entries(filters).forEach(([k,v])=>{if(v!==undefined&&v!=='')params=params.set(k,String(v));});return this.http.get<PageResponse<AuditEvent>>('/api/v1/audit/events',{params}); }
+  auditActions(){return this.http.get<string[]>('/api/v1/audit/actions');}
   adminUsers() { return this.http.get<UserAccount[]>('/api/v1/admin/users'); }
   updateUser(id: number, payload: { role: UserAccount['role']; actif: boolean }) { return this.http.patch<UserAccount>(`/api/v1/admin/users/${id}`, payload); }
   updateUsers(updates: Array<{ id: number; role: UserAccount['role']; actif: boolean }>) { return this.http.patch<UserAccount[]>('/api/v1/admin/users/bulk', updates); }
   createUser(payload: { nom: string; email: string; password: string; role: UserAccount['role']; actif: boolean }) { return this.http.post<UserAccount>('/api/v1/admin/users', payload); }
   resetUserPassword(id: number) { return this.http.post<{ temporaryPassword: string; message: string }>(`/api/v1/admin/users/${id}/reset-password`, {}); }
+  roles(){return this.http.get<Role[]>('/api/v1/admin/roles');}
+  permissionDefinitions(){return this.http.get<PermissionDefinition[]>('/api/v1/admin/roles/permissions');}
+  createRole(payload:{nom:string;permissions:string[]}){return this.http.post<Role>('/api/v1/admin/roles',payload);}
+  updateRole(code:string,payload:{nom:string;permissions:string[]}){return this.http.put<Role>(`/api/v1/admin/roles/${code}`,payload);}
+  deleteRole(code:string){return this.http.delete<void>(`/api/v1/admin/roles/${code}`);}
   activeUsers() { return this.http.get<UserAccount[]>('/api/v1/users/active'); }
 
   profile() { return this.http.get<Profile>('/api/v1/profile'); }

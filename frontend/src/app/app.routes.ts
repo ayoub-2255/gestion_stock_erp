@@ -16,7 +16,7 @@ import { ShipmentsComponent } from './features/shipments.component';
 import { AiComponent } from './features/ai.component';
 import { AuditComponent } from './features/audit.component';
 import { UsersComponent } from './features/users.component';
-import { authGuard, entryGuard } from './core/auth.guard';
+import { authGuard, entryGuard,permissionGuard } from './core/auth.guard';
 import { ClientsComponent } from './features/clients.component';
 import { LandingComponent } from './features/landing.component';
 import { ProfileComponent } from './features/profile.component';
@@ -26,22 +26,22 @@ export const routes: Routes = [
   { path: 'register', component: RegisterComponent },
   { path: 'forgot-password', component: ForgotPasswordComponent },
   { path: '', component: LandingComponent, canActivate: [entryGuard] },
-  { path: 'dashboard', component: DashboardComponent, canActivate: [authGuard] },
-  { path: 'produits', component: ProductsComponent, canActivate: [authGuard] },
-  { path: 'categories', component: CategoriesComponent, canActivate: [authGuard] },
-  { path: 'fournisseurs', component: SuppliersComponent, canActivate: [authGuard] },
-  { path: 'clients', component: ClientsComponent, canActivate: [authGuard] },
+  { path: 'dashboard', component: DashboardComponent, canActivate: [authGuard,permissionGuard],data:{permission:'DASHBOARD_VIEW'} },
+  { path: 'produits', component: ProductsComponent, canActivate: [authGuard,permissionGuard],data:{permission:'PRODUCTS_VIEW'} },
+  { path: 'categories', component: CategoriesComponent, canActivate: [authGuard,permissionGuard],data:{permission:'CATEGORIES_VIEW'} },
+  { path: 'fournisseurs', component: SuppliersComponent, canActivate: [authGuard,permissionGuard],data:{permission:'SUPPLIERS_VIEW'} },
+  { path: 'clients', component: ClientsComponent, canActivate: [authGuard,permissionGuard],data:{permission:'CLIENTS_VIEW'} },
   { path: 'profil', component: ProfileComponent, canActivate: [authGuard] },
-  { path: 'stock', component: StockComponent, canActivate: [authGuard] },
-  { path: 'mouvements', component: MovementsComponent, canActivate: [authGuard] },
-  { path: 'depots', component: WarehousesComponent, canActivate: [authGuard] },
-  { path: 'ventes', component: SalesComponent, canActivate: [authGuard] },
-  { path: 'achats', component: PurchasesComponent, canActivate: [authGuard] },
-  { path: 'finance', component: FinanceComponent, canActivate: [authGuard] },
-  { path: 'import-export', component: ShipmentsComponent, canActivate: [authGuard] },
+  { path: 'stock', component: StockComponent, canActivate: [authGuard,permissionGuard],data:{permission:'STOCK_VIEW'} },
+  { path: 'mouvements', component: MovementsComponent, canActivate: [authGuard,permissionGuard],data:{permission:'MOVEMENTS_VIEW'} },
+  { path: 'depots', component: WarehousesComponent, canActivate: [authGuard,permissionGuard],data:{permission:'WAREHOUSES_VIEW'} },
+  { path: 'ventes', component: SalesComponent, canActivate: [authGuard,permissionGuard],data:{permission:'SALES_VIEW'} },
+  { path: 'achats', component: PurchasesComponent, canActivate: [authGuard,permissionGuard],data:{permission:'PURCHASES_VIEW'} },
+  { path: 'finance', component: FinanceComponent, canActivate: [authGuard,permissionGuard],data:{permission:'FINANCE_VIEW'} },
+  { path: 'import-export', component: ShipmentsComponent, canActivate: [authGuard,permissionGuard],data:{permission:'SHIPMENTS_VIEW'} },
   { path: 'operations', redirectTo: 'ventes', pathMatch: 'full' },
-  { path: 'ia', component: AiComponent, canActivate: [authGuard] },
-  { path: 'audit', component: AuditComponent, canActivate: [authGuard] },
-  { path: 'utilisateurs', component: UsersComponent, canActivate: [authGuard] },
+  { path: 'ia', component: AiComponent, canActivate: [authGuard,permissionGuard],data:{permission:'AI_USE'} },
+  { path: 'audit', component: AuditComponent, canActivate: [authGuard,permissionGuard],data:{permission:'AUDIT_VIEW'} },
+  { path: 'utilisateurs', component: UsersComponent, canActivate: [authGuard,permissionGuard],data:{permission:'USERS_VIEW'} },
   { path: '**', redirectTo: '' }
 ];

@@ -56,7 +56,7 @@ import { ApiService } from './core/api.service';
                 <div class="min-w-0 leading-tight">
                   <strong class="block truncate text-sm">{{ displayUser.nom }}</strong>
                   <small class="block truncate text-xs text-slate-500">{{ displayUser.email }}</small>
-                  <small class="block truncate text-xs font-bold text-slate-700">{{ roleLabel(displayUser.roles) }}</small>
+                  <small class="block truncate text-xs font-bold text-slate-700">{{ displayUser.roleLabel || roleLabel(displayUser.roles) }}</small>
                 </div>
               </a>
               <button class="erp-button-danger" (click)="auth.logout()">Deconnexion</button>
@@ -80,6 +80,7 @@ export class AppComponent {
     nom: 'Utilisateur ERP',
     email: 'admin@erp.local',
     roles: ['ADMINISTRATEUR']
+    ,permissions: []
   };
   private titles: Record<string, string> = {
     '/dashboard': 'Tableau de bord',
@@ -104,41 +105,42 @@ export class AppComponent {
     {
       label: 'Pilotage',
       items: [
-        { path: '/dashboard', label: 'Tableau de bord', code: 'KPI', exact: true, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
-        { path: '/ia', label: 'Assistant IA', code: 'AI', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
-        { path: '/audit', label: 'Audit', code: 'ADM', exact: false, roles: ['ADMINISTRATEUR'] },
-        { path: '/utilisateurs', label: 'Utilisateurs', code: 'USR', exact: false, roles: ['ADMINISTRATEUR'] }
+        { path: '/dashboard', label: 'Tableau de bord', code: 'KPI', exact: true, permission: 'DASHBOARD_VIEW' },
+        { path: '/ia', label: 'Assistant IA', code: 'AI', exact: false, permission: 'AI_USE' },
+        { path: '/audit', label: 'Audit', code: 'ADM', exact: false, permission: 'AUDIT_VIEW' },
+        { path: '/utilisateurs', label: 'Utilisateurs', code: 'USR', exact: false, permission: 'USERS_VIEW' }
       ]
     },
     {
       label: 'Catalogue',
       items: [
-        { path: '/produits', label: 'Produits', code: 'PRD', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL', 'RESPONSABLE_STOCK'] },
-        { path: '/categories', label: 'Categories', code: 'CAT', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
-        { path: '/fournisseurs', label: 'Fournisseurs', code: 'FRS', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
-        { path: '/clients', label: 'Clients', code: 'CLT', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL'] }
+        { path: '/produits', label: 'Produits', code: 'PRD', exact: false, permission: 'PRODUCTS_VIEW' },
+        { path: '/categories', label: 'Categories', code: 'CAT', exact: false, permission: 'CATEGORIES_VIEW' },
+        { path: '/fournisseurs', label: 'Fournisseurs', code: 'FRS', exact: false, permission: 'SUPPLIERS_VIEW' },
+        { path: '/clients', label: 'Clients', code: 'CLT', exact: false, permission: 'CLIENTS_VIEW' }
       ]
     },
     {
       label: 'Stock',
       items: [
-        { path: '/stock', label: 'Vue stock', code: 'STK', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
-        { path: '/mouvements', label: 'Mouvements', code: 'MVT', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
-        { path: '/depots', label: 'Depots', code: 'DPT', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] }
+        { path: '/stock', label: 'Vue stock', code: 'STK', exact: false, permission: 'STOCK_VIEW' },
+        { path: '/mouvements', label: 'Mouvements', code: 'MVT', exact: false, permission: 'MOVEMENTS_VIEW' },
+        { path: '/depots', label: 'Depots', code: 'DPT', exact: false, permission: 'WAREHOUSES_VIEW' }
       ]
     },
     {
       label: 'Operations',
       items: [
-        { path: '/ventes', label: 'Ventes', code: 'VTE', exact: false, roles: ['ADMINISTRATEUR', 'COMMERCIAL'] },
-        { path: '/achats', label: 'Achats', code: 'ACH', exact: false, roles: ['ADMINISTRATEUR', 'RESPONSABLE_STOCK'] },
-        { path: '/finance', label: 'Finance', code: 'FIN', exact: false, roles: ['ADMINISTRATEUR'] },
-        { path: '/import-export', label: 'Import / Export', code: 'IMP', exact: false, roles: ['ADMINISTRATEUR'] }
+        { path: '/ventes', label: 'Ventes', code: 'VTE', exact: false, permission: 'SALES_VIEW' },
+        { path: '/achats', label: 'Achats', code: 'ACH', exact: false, permission: 'PURCHASES_VIEW' },
+        { path: '/finance', label: 'Finance', code: 'FIN', exact: false, permission: 'FINANCE_VIEW' },
+        { path: '/import-export', label: 'Import / Export', code: 'IMP', exact: false, permission: 'SHIPMENTS_VIEW' }
       ]
     }
   ];
 
   constructor(public auth: AuthService, router: Router, api: ApiService) {
+    if(auth.isLoggedIn())auth.refreshSession().subscribe({error:()=>{}});
     auth.user$.subscribe(user => {
       this.displayUser = user ?? auth.currentUser() ?? this.displayUser;
     });
@@ -156,9 +158,8 @@ export class AppComponent {
     return name.split(' ').filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   }
 
-  canSee(item: { roles?: string[] }): boolean {
-    if (!item.roles?.length) return true;
-    return item.roles.some(role => this.displayUser.roles.includes(role));
+  canSee(item: { permission?: string }): boolean {
+    return !item.permission || (this.displayUser.permissions??[]).includes(item.permission);
   }
 
   roleLabel(roles: string[]): string {
